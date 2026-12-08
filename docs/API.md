@@ -23,6 +23,8 @@
    - [`Divider`](#divider)
    - [`Banner`](#banner)
    - [`KeyValue`](#keyvalue)
+   - [`ProgressBar`](#progressbar)
+   - [`Console`](#console)
    - [`PlayerProfile` (3D/2D Viewport)](#playerprofile-3d2d-viewport)
 6. [Блокировка контролов и `Warning`-гарды](#6-блокировка-контролов-и-warning-гарды)
 7. [Глобальный поиск `Search Components`](#7-глобальный-поиск-search-components)
@@ -40,7 +42,7 @@
 
 | Поле / Метод | Сигнатура | Описание |
 | :--- | :--- | :--- |
-| `Veylith.Version` | `string` (`"1.2.0"`) | Текущая версия библиотеки. |
+| `Veylith.Version` | `string` (`"1.4tH"`) | Текущая версия библиотеки (синхронизируется в корневой `version.txt`). |
 | `Veylith:Window(config?)` | `-> Window` | Создаёт главное окно (алиас: `Veylith:CreateWindow(config?)`). |
 | `Veylith:Notify(options)` | `-> NotifyHandle` | Показывает тост-уведомление в правом верхнем углу. |
 | `Veylith:Confirm(options)` | `-> boolean` | Показывает модалку подтверждения (**yields** до ответа пользователя). |
@@ -485,14 +487,21 @@ local drop = Section:Dropdown({
 
 ### `Label`
 
-Источник: `src/Components/Display.luau`. Принимает строку `Section:Label("Text")` или таблицу.
+Источник: `src/Components/Display.luau`. Принимает строку `Section:Label("Text")` или таблицу. Поддерживает `RichText`, моноширинный шрифт, динамическую смену цвета и автообновление по таймеру через `:Bind(...)`.
 
 | Параметр | Тип | По умолчанию | Описание |
 | :--- | :--- | :--- | :--- |
 | `Text` (алиасы `Content`, `Name`) | `string` | `""` | Отображаемый текст с автопереносом (`TextWrapped = true`). |
-| `ColorKey` | `string` | `"SubText"` | Ключ цвета из активной палитры (`"Text"`, `"SubText"`, `"AccentGlow"`, `"Success"` и т.д.). |
+| `ColorKey` (алиас `Color`) | `string \| Color3` | `"SubText"` | Ключ цвета из активной палитры (`"Text"`, `"SubText"`, `"AccentGlow"`, `"Success"`, `"Error"` и т.д.) или прямой `Color3`. |
+| `RichText` | `boolean` | `false` | Включает поддержку Roblox `RichText`-разметки. |
+| `Mono` | `boolean` | `false` | Использовать моноширинный шрифт `Enum.Font.Code`. |
+| `TextSize` | `number` | `13` | Размер шрифта в пикселях. |
 
-**Возвращаемые методы:** общие методы + `:Set(text: string)`, `:Get() -> string`.
+**Возвращаемые методы:** общие методы +
+- `:Set(text: any, colorOrKey?: string | Color3)` — обновляет текст и опционально перекрашивает `Label` (по ключу темы или `Color3`).
+- `:Get() -> string`
+- `:Bind(intervalSec: number, callback: () -> (string, (string | Color3)?))` — запускает таймер автообновления текста (и опционально цвета); автоматически останавливается через `Maid` при `Destroy()` или `Veylith:Unload()`.
+- `:Unbind()` — останавливает активный таймер `:Bind(...)`.
 
 ---
 
@@ -504,6 +513,7 @@ local drop = Section:Dropdown({
 | :--- | :--- | :--- | :--- |
 | `Title` (алиас `Name`) | `string` | `"Info"` | Заголовок блока. |
 | `Content` (алиас `Text`) | `string` | `""` | Основной текст. |
+| `RichText` | `boolean` | `false` | Включает поддержку Roblox `RichText` для заголовка и текста. |
 
 **Возвращаемые методы:** общие методы + `:Set(titleOrTable, content?)` — поддерживает `p:Set("New Title", "New body")` и `p:Set({ Title = "...", Content = "..." })`.
 
@@ -545,6 +555,59 @@ local drop = Section:Dropdown({
 | `Copyable` | `boolean` | `false` | Добавляет справа кнопку с иконкой `copy`, копирующую текущее значение через `setclipboard` + показывающую тост. |
 
 **Возвращаемые методы:** общие методы + `:Set(newValue: any)`, `:Get() -> string`.
+
+---
+
+### `ProgressBar`
+
+Источник: `src/Components/Display.luau`. Динамический индикатор прогресса с плавным `Tween`-заполнением по активному профилю `Motion` и переливающимся акцентным градиентом темы.
+
+| Параметр | Тип | По умолчанию | Описание |
+| :--- | :--- | :--- | :--- |
+| `Name` (алиас `Title`) | `string` | `"Progress"` | Заголовок индикатора слева. |
+| `Min` | `number` | `0` | Минимальное значение диапазона. |
+| `Max` | `number` | `100` | Максимальное значение диапазона. |
+| `Default` | `number` | `Min` (`0`) | Начальное значение. |
+| `Suffix` | `string` | `"%"` | Суффикс отображаемого значения. |
+| `ShowPercent` | `boolean` | `true` | Показывать процент (`0..100%`) вместо сырого числа. |
+| `ValueText` | `((value, min, max) -> string) \| string?` | `nil` | Кастомный форматтер подписи значения справа. |
+
+**Возвращаемые методы:** общие методы +
+- `:Set(value: number, customText?: string)` — плавно обновляет прогресс и опционально переопределяет подпись значения.
+- `:SetRange(min: number, max: number)` — меняет границы `[Min, Max]` и пересчитывает заполнение.
+- `:Get() -> number` — возвращает текущее значение.
+
+---
+
+### `Console`
+
+Источник: `src/Components/Display.luau`. Встроенный терминал/логгер с кольцевым буфером строк (`MaxLines`), цветовой кодировкой уровней из `Theme`, переключением `AutoScroll`, копированием всех строк (`Copy` -> `setclipboard`) и очисткой (`Clear`).
+
+| Параметр | Тип | По умолчанию | Описание |
+| :--- | :--- | :--- | :--- |
+| `Name` (алиас `Title`) | `string` | `"Console"` | Заголовок шапки консоли. |
+| `Height` | `number` | `190` | Фиксированная высота окна вывода в пикселях (минимум `96`). |
+| `MaxLines` | `number` | `150` | Максимум строк в кольцевом буфере (старые строки удаляются автоматически). |
+| `Timestamps` | `boolean` | `true` | Добавлять префикс времени `[HH:MM:SS]`. |
+| `AutoScroll` | `boolean` | `true` | Автоматически прокручивать вниз при добавлении новых строк. |
+| `RichText` | `boolean` | `false` | Включить Roblox `RichText` для строк вывода. |
+| `Monospace` | `boolean` | `true` | Моноширинный шрифт `Enum.Font.Code` (`false` -> `Gotham`). |
+
+**Возвращаемые методы:** общие методы +
+- `:Log(text: any, level?: "Info" | "Success" | "Warning" | "Error" | "Debug")` — добавляет строку с цветом уровня из активной палитры.
+- `:Info(text)`, `:Success(text)`, `:Warn(text)`, `:Error(text)`, `:Debug(text)` — шорткаты по уровням.
+- `:Clear()` — очищает консоль.
+- `:SetAutoScroll(enabled: boolean)` / `:GetAutoScroll() -> boolean` — управляет автопрокруткой.
+- `:GetLines() -> { string }` — возвращает массив всех текущих строк буфера.
+
+```luau
+local console = Section:Console({ Name = "Logs", Height = 190, MaxLines = 150 })
+console:Info("Hub started")
+console:Success("Loaded profile")
+console:Warn("Low FPS detected")
+console:Error("Request timed out")
+console:Debug("tick=" .. tostring(os.clock()))
+```
 
 ---
 

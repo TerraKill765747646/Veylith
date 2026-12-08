@@ -4856,7 +4856,7 @@ return (function()
     	GuiService = GuiService,
     	RunService = RunService,
     	Players = Players,
-    	Version = "1.2.0",
+    	Version = "1.4tH",
     }
 
     ----------------------------------------------------------------------------------------------------
@@ -7734,7 +7734,7 @@ return (function()
   -- ============================================================================
   __vlth_modules["src/Components/Display"] = function(...)
     -- Veylith (VLTH) :: Display Components
-    -- Label, Paragraph, Divider, KeyValue, Banner, and Interactive 3D/2D PlayerProfile Viewport
+    -- Label, Paragraph, Divider, Banner, KeyValue, ProgressBar, Console, and Interactive 3D/2D PlayerProfile Viewport
 
     local Import = ...
     local Core = Import("src/Core")
@@ -7760,6 +7760,8 @@ return (function()
     		o = options or {}
     	end
     	local maid = Core.Maid.new()
+    	local destroyed = false
+    	local activeColor: any = o.Color or o.ColorKey or "SubText"
 
     	local row = New("Frame", {
     		Size = UDim2.new(1, 0, 0, 0),
@@ -7772,22 +7774,80 @@ return (function()
 
     	local label = Core.Text({
     		Text = tostring(o.Text or o.Content or o.Name or ""),
-    		Font = Enum.Font.Gotham,
-    		TextSize = 13,
+    		Font = if o.Mono == true then Enum.Font.Code else Enum.Font.Gotham,
+    		TextSize = tonumber(o.TextSize) or 13,
+    		RichText = o.RichText == true,
     		TextWrapped = true,
     		TextYAlignment = Enum.TextYAlignment.Top,
     		Size = UDim2.new(1, 0, 0, 0),
     		AutomaticSize = Enum.AutomaticSize.Y,
-    		Theme = { TextColor3 = o.ColorKey or "SubText" },
+    		Theme = {
+    			TextColor3 = function(p)
+    				if typeof(activeColor) == "Color3" then
+    					return activeColor
+    				end
+    				return (p :: any)[tostring(activeColor)] or p.SubText
+    			end,
+    		},
     		Parent = row,
     	})
 
+    	local function ApplyTextAndColor(newText: any, colorOrKey: (string | Color3)?)
+    		if destroyed or not label.Parent then
+    			return
+    		end
+    		if newText ~= nil then
+    			label.Text = tostring(newText)
+    		end
+    		if colorOrKey ~= nil then
+    			activeColor = colorOrKey
+    			Theme:Refresh(label, true)
+    		end
+    	end
+
+    	local bindGen = 0
+    	local bindThread: thread? = nil
+
+    	local function StopBind()
+    		bindGen += 1
+    		if bindThread then
+    			pcall(task.cancel, bindThread)
+    			bindThread = nil
+    		end
+    	end
+
+    	maid:Give(function()
+    		destroyed = true
+    		StopBind()
+    	end)
+
     	local api = Base.FinalizeControl(sectionCtx, row, label, o, maid, {
-    		Set = function(_, text: string)
-    			label.Text = tostring(text or "")
+    		Set = function(_, text: any, colorOrKey: (string | Color3)?)
+    			ApplyTextAndColor(text, colorOrKey)
     		end,
     		Get = function(_): string
     			return label.Text
+    		end,
+    		Bind = function(_, intervalSec: number, callback: () -> (string, (string | Color3)?))
+    			assert(type(callback) == "function", "[Veylith] Label:Bind expects a callback function")
+    			StopBind()
+    			if destroyed then
+    				return
+    			end
+    			local step = math.max(0.05, tonumber(intervalSec) or 1)
+    			local myGen = bindGen
+    			bindThread = task.spawn(function()
+    				while not destroyed and bindGen == myGen and label.Parent do
+    					local ok, nextText, nextColor = pcall(callback)
+    					if ok and not destroyed and bindGen == myGen and label.Parent then
+    						ApplyTextAndColor(nextText, nextColor)
+    					end
+    					task.wait(step)
+    				end
+    			end)
+    		end,
+    		Unbind = function(_)
+    			StopBind()
     		end,
     	})
     	return api
@@ -7800,6 +7860,7 @@ return (function()
     function Display.CreateParagraph(sectionCtx: any, options: { [string]: any })
     	local o = options or {}
     	local maid = Core.Maid.new()
+    	local isRich = o.RichText == true
 
     	local row, _stroke, _state = Base.CreateRow(sectionCtx, nil, { Interactive = false, AutoY = true, BackgroundKey = "Muted" })
     	local inner = New("Frame", {
@@ -7815,6 +7876,7 @@ return (function()
     		Text = tostring(o.Title or o.Name or "Info"),
     		Font = Enum.Font.GothamBold,
     		TextSize = 14,
+    		RichText = isRich,
     		TextWrapped = true,
     		TextYAlignment = Enum.TextYAlignment.Top,
     		Size = UDim2.new(1, 0, 0, 0),
@@ -7827,6 +7889,7 @@ return (function()
     		Text = tostring(o.Content or o.Text or ""),
     		Font = Enum.Font.Gotham,
     		TextSize = 13,
+    		RichText = isRich,
     		TextWrapped = true,
     		TextYAlignment = Enum.TextYAlignment.Top,
     		Size = UDim2.new(1, 0, 0, 0),
@@ -8956,6 +9019,505 @@ return (function()
     	}, maid, {
     		SetMode = function(_, mode: string)
     			ApplyViewMode(string.lower(tostring(mode)) ~= "2d")
+    		end,
+    	})
+    	return api
+    end
+
+    ----------------------------------------------------------------------------------------------------
+    -- ProgressBar (Smooth Animated Track Fill + Theme Accent Gradient)
+    ----------------------------------------------------------------------------------------------------
+
+    function Display.CreateProgressBar(sectionCtx: any, options: { [string]: any }?)
+    	local o = options or {}
+    	local maid = Core.Maid.new()
+    	local destroyed = false
+
+    	local minVal = tonumber(o.Min) or 0
+    	local maxVal = tonumber(o.Max) or 100
+    	if maxVal <= minVal then
+    		maxVal = minVal + 100
+    	end
+    	local value = math.clamp(tonumber(o.Default) or minVal, minVal, maxVal)
+    	local suffix = if o.Suffix ~= nil then tostring(o.Suffix) else "%"
+    	local showPercent = o.ShowPercent ~= false
+    	local valueTextOpt = o.ValueText
+
+    	local row, _stroke, _state = Base.CreateRow(sectionCtx, 50, { Interactive = false, BackgroundKey = "Muted" })
+    	local pad = New("Frame", {
+    		Size = UDim2.fromScale(1, 1),
+    		BackgroundTransparency = 1,
+    		Parent = row,
+    	})
+    	Core.Padding(pad, 8, 12, 9, 13)
+
+    	local topRow = New("Frame", {
+    		Size = UDim2.new(1, 0, 0, 18),
+    		BackgroundTransparency = 1,
+    		Parent = pad,
+    	})
+
+    	local titleLabel = Core.Text({
+    		Text = tostring(o.Name or o.Title or "Progress"),
+    		Font = Enum.Font.GothamMedium,
+    		TextSize = 13,
+    		TextTruncate = Enum.TextTruncate.AtEnd,
+    		Size = UDim2.new(1, -86, 1, 0),
+    		Parent = topRow,
+    	})
+
+    	local valueLabel = Core.Text({
+    		Text = "",
+    		Font = Enum.Font.GothamBold,
+    		TextSize = 12,
+    		TextXAlignment = Enum.TextXAlignment.Right,
+    		TextTruncate = Enum.TextTruncate.AtEnd,
+    		AnchorPoint = Vector2.new(1, 0),
+    		Position = UDim2.fromScale(1, 0),
+    		Size = UDim2.fromOffset(84, 18),
+    		Theme = { TextColor3 = "AccentGlow" },
+    		Parent = topRow,
+    	})
+
+    	local track = New("Frame", {
+    		AnchorPoint = Vector2.new(0, 1),
+    		Position = UDim2.fromScale(0, 1),
+    		Size = UDim2.new(1, 0, 0, 8),
+    		ClipsDescendants = true,
+    		Theme = { BackgroundColor3 = "Background" },
+    		Parent = pad,
+    	})
+    	Core.Corner(track, 4)
+    	Core.Stroke(track, "Stroke", 1, 0.35)
+
+    	local initFrac = math.clamp((value - minVal) / (maxVal - minVal), 0, 1)
+    	local fill = New("Frame", {
+    		Size = UDim2.fromScale(initFrac, 1),
+    		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+    		Parent = track,
+    	})
+    	Core.Corner(fill, 4)
+    	local fillGrad = New("UIGradient", {
+    		Rotation = 0,
+    		Parent = fill,
+    	})
+    	Theme:BindGradient(fillGrad, function(p)
+    		return ColorSequence.new({
+    			ColorSequenceKeypoint.new(0.00, p.AccentDark),
+    			ColorSequenceKeypoint.new(0.45, p.Accent),
+    			ColorSequenceKeypoint.new(0.82, p.AccentBright),
+    			ColorSequenceKeypoint.new(1.00, p.AccentGlow),
+    		})
+    	end)
+    	Core.AddLivingGradient(fillGrad, "wander", 0.55, 0, 0.25)
+
+    	local function FormatDisplay(v: number, customText: string?): string
+    		if customText ~= nil then
+    			return tostring(customText)
+    		end
+    		if type(valueTextOpt) == "function" then
+    			local ok, formatted = pcall(valueTextOpt, v, minVal, maxVal)
+    			if ok and formatted ~= nil then
+    				return tostring(formatted)
+    			end
+    		elseif type(valueTextOpt) == "string" and valueTextOpt ~= "" then
+    			return valueTextOpt
+    		end
+    		if showPercent then
+    			local pct = math.round(((v - minVal) / (maxVal - minVal)) * 100)
+    			return tostring(pct) .. suffix
+    		end
+    		if v == math.floor(v) then
+    			return tostring(math.floor(v)) .. suffix
+    		end
+    		return string.format("%.1f%s", v, suffix)
+    	end
+
+    	local function ApplyValue(newVal: number, customText: string?, animate: boolean?)
+    		if destroyed or not fill.Parent then
+    			return
+    		end
+    		value = math.clamp(tonumber(newVal) or minVal, minVal, maxVal)
+    		local frac = math.clamp((value - minVal) / (maxVal - minVal), 0, 1)
+    		valueLabel.Text = FormatDisplay(value, customText)
+    		if animate == false or Theme.Motion.Duration <= 0 then
+    			Animations:Cancel(fill)
+    			fill.Size = UDim2.fromScale(frac, 1)
+    		else
+    			Animations:Tween(fill, { Size = UDim2.fromScale(frac, 1) }, "Duration", Theme.Motion.Style)
+    		end
+    	end
+
+    	ApplyValue(value, nil, false)
+    	maid:Give(function()
+    		destroyed = true
+    	end)
+
+    	local api = Base.FinalizeControl(sectionCtx, row, titleLabel, o, maid, {
+    		Set = function(_, newVal: number, customText: string?)
+    			ApplyValue(newVal, customText, true)
+    		end,
+    		SetRange = function(_, newMin: number, newMax: number)
+    			local lo = tonumber(newMin) or 0
+    			local hi = tonumber(newMax) or (lo + 100)
+    			if hi <= lo then
+    				hi = lo + 1
+    			end
+    			minVal = lo
+    			maxVal = hi
+    			ApplyValue(value, nil, true)
+    		end,
+    		Get = function(_): number
+    			return value
+    		end,
+    	})
+    	return api
+    end
+
+    ----------------------------------------------------------------------------------------------------
+    -- Console / Embedded Terminal Logger (Ring Buffer, Level Colors, AutoScroll, Copy & Clear)
+    ----------------------------------------------------------------------------------------------------
+
+    local CONSOLE_LEVEL_COLOR: { [string]: string } = {
+    	info = "Info",
+    	success = "Success",
+    	warning = "Warning",
+    	warn = "Warning",
+    	error = "Error",
+    	debug = "SubText",
+    }
+
+    local CONSOLE_LEVEL_TAG: { [string]: string } = {
+    	info = "INFO",
+    	success = "OK",
+    	warning = "WARN",
+    	warn = "WARN",
+    	error = "ERR",
+    	debug = "DBG",
+    }
+
+    function Display.CreateConsole(sectionCtx: any, options: { [string]: any }?)
+    	local o = options or {}
+    	local maid = Core.Maid.new()
+    	local destroyed = false
+
+    	local height = math.max(96, tonumber(o.Height) or 190)
+    	local maxLines = math.max(10, math.floor(tonumber(o.MaxLines) or 150))
+    	local showTimestamps = o.Timestamps ~= false
+    	local autoScroll = o.AutoScroll ~= false
+    	local richText = o.RichText == true
+    	local monospace = o.Monospace ~= false
+
+    	local row, _stroke, _state = Base.CreateRow(sectionCtx, nil, { Interactive = false, AutoY = true, BackgroundKey = "Muted" })
+    	local inner = New("Frame", {
+    		Size = UDim2.new(1, 0, 0, 0),
+    		AutomaticSize = Enum.AutomaticSize.Y,
+    		BackgroundTransparency = 1,
+    		Parent = row,
+    	})
+    	Core.Padding(inner, 9, 10, 10, 10)
+    	Core.List(inner, 7)
+
+    	-- Compact Console Header: Title + Line Count Pill + [AutoScroll] [Copy] [Clear]
+    	local header = New("Frame", {
+    		Size = UDim2.new(1, 0, 0, 24),
+    		BackgroundTransparency = 1,
+    		LayoutOrder = 1,
+    		Parent = inner,
+    	})
+
+    	local leftGroup = New("Frame", {
+    		Size = UDim2.new(1, -158, 1, 0),
+    		BackgroundTransparency = 1,
+    		Parent = header,
+    	})
+    	Core.List(leftGroup, 7, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+
+    	local titleLabel = Core.Text({
+    		Text = tostring(o.Name or o.Title or "Console"),
+    		Font = Enum.Font.GothamBold,
+    		TextSize = 13,
+    		AutomaticSize = Enum.AutomaticSize.X,
+    		Size = UDim2.fromOffset(0, 24),
+    		LayoutOrder = 1,
+    		Parent = leftGroup,
+    	})
+
+    	local countPill = New("Frame", {
+    		Size = UDim2.fromOffset(0, 18),
+    		AutomaticSize = Enum.AutomaticSize.X,
+    		LayoutOrder = 2,
+    		Theme = { BackgroundColor3 = "Background" },
+    		Parent = leftGroup,
+    	})
+    	Core.Corner(countPill, 5)
+    	Core.Padding(countPill, 0, 6, 0, 6)
+    	Core.Stroke(countPill, "Stroke", 1, 0.35)
+
+    	local countLabel = Core.Text({
+    		Text = "0/" .. tostring(maxLines),
+    		Font = Enum.Font.Code,
+    		TextSize = 10,
+    		AutomaticSize = Enum.AutomaticSize.X,
+    		Size = UDim2.fromOffset(0, 18),
+    		Theme = { TextColor3 = "SubText" },
+    		Parent = countPill,
+    	})
+
+    	local actionsRow = New("Frame", {
+    		AnchorPoint = Vector2.new(1, 0.5),
+    		Position = UDim2.new(1, 0, 0.5, 0),
+    		Size = UDim2.fromOffset(0, 22),
+    		AutomaticSize = Enum.AutomaticSize.X,
+    		BackgroundTransparency = 1,
+    		Parent = header,
+    	})
+    	Core.List(actionsRow, 5, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center)
+
+    	local function MakeActionChip(labelText: string, orderIdx: number, isToggleActive: (() -> boolean)?): (TextButton, UIStroke)
+    		local hovered = false
+    		local btn = New("TextButton", {
+    			Text = labelText,
+    			Font = Enum.Font.GothamMedium,
+    			TextSize = 10,
+    			AutoButtonColor = false,
+    			AutomaticSize = Enum.AutomaticSize.X,
+    			Size = UDim2.fromOffset(0, 22),
+    			LayoutOrder = orderIdx,
+    			Theme = {
+    				BackgroundColor3 = function(p)
+    					if isToggleActive and isToggleActive() then
+    						return if hovered then p.AccentHover else p.AccentDark
+    					end
+    					return if hovered then p.SurfaceHover else p.Elevated
+    				end,
+    				TextColor3 = function(p)
+    					if isToggleActive and isToggleActive() then
+    						return p.AccentGlow
+    					end
+    					return if hovered then p.Text else p.SubText
+    				end,
+    			},
+    			Parent = actionsRow,
+    		})
+    		Core.Corner(btn, 5)
+    		Core.Padding(btn, 0, 7, 0, 7)
+    		local st = Core.Stroke(btn, function(p)
+    			if isToggleActive and isToggleActive() then
+    				return p.AccentBright
+    			end
+    			return if hovered then p.StrokeHover else p.Stroke
+    		end, 1, 0.3)
+    		maid:Give(btn.MouseEnter:Connect(function()
+    			hovered = true
+    			Theme:Refresh(btn, true)
+    			Theme:Refresh(st, true)
+    		end))
+    		maid:Give(btn.MouseLeave:Connect(function()
+    			hovered = false
+    			Theme:Refresh(btn, true)
+    			Theme:Refresh(st, true)
+    		end))
+    		return btn, st
+    	end
+
+    	local autoBtn, autoStroke = MakeActionChip(if autoScroll then "Auto" else "Paused", 1, function()
+    		return autoScroll
+    	end)
+    	local copyBtn = MakeActionChip("Copy", 2, nil)
+    	local clearBtn = MakeActionChip("Clear", 3, nil)
+
+    	-- Fixed-height dark terminal viewport
+    	local viewportBox = New("Frame", {
+    		Size = UDim2.new(1, 0, 0, height),
+    		ClipsDescendants = true,
+    		LayoutOrder = 2,
+    		Theme = { BackgroundColor3 = "Background" },
+    		Parent = inner,
+    	})
+    	Core.Corner(viewportBox, 7)
+    	Core.Stroke(viewportBox, "Stroke", 1, 0.25)
+
+    	local logScroll = New("ScrollingFrame", {
+    		Size = UDim2.fromScale(1, 1),
+    		BackgroundTransparency = 1,
+    		ScrollBarThickness = 3,
+    		ScrollBarImageTransparency = 0.25,
+    		CanvasSize = UDim2.new(),
+    		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    		BorderSizePixel = 0,
+    		Theme = { ScrollBarImageColor3 = "Accent" },
+    		Parent = viewportBox,
+    	})
+    	Core.Padding(logScroll, 7, 9, 8, 9)
+    	Core.List(logScroll, 3)
+
+    	type LogEntry = {
+    		Label: TextLabel,
+    		Raw: string,
+    	}
+    	local entries: { LogEntry } = {}
+    	local scrollQueued = false
+
+    	local function UpdateCounter()
+    		if countLabel.Parent then
+    			countLabel.Text = string.format("%d/%d", #entries, maxLines)
+    		end
+    	end
+
+    	local function ScrollToBottom()
+    		if scrollQueued or not autoScroll or destroyed then
+    			return
+    		end
+    		scrollQueued = true
+    		task.defer(function()
+    			scrollQueued = false
+    			if not destroyed and autoScroll and logScroll.Parent then
+    				logScroll.CanvasPosition = Vector2.new(0, math.max(0, logScroll.AbsoluteCanvasSize.Y))
+    			end
+    		end)
+    	end
+
+    	local function RefreshAutoButton()
+    		autoBtn.Text = if autoScroll then "Auto" else "Paused"
+    		Theme:Refresh(autoBtn, true)
+    		Theme:Refresh(autoStroke, true)
+    	end
+
+    	local function AppendLine(text: any, level: string?)
+    		if destroyed or not logScroll.Parent then
+    			return
+    		end
+    		local lvlKey = string.lower(tostring(level or "Info"))
+    		local colorKey = CONSOLE_LEVEL_COLOR[lvlKey] or "Text"
+    		local tag = CONSOLE_LEVEL_TAG[lvlKey]
+
+    		local msg = tostring(text or "")
+    		local prefix = ""
+    		if showTimestamps then
+    			local okTime, stamp = pcall(os.date, "%H:%M:%S")
+    			if okTime and type(stamp) == "string" then
+    				prefix = "[" .. stamp .. "] "
+    			end
+    		end
+    		if tag then
+    			prefix = prefix .. "[" .. tag .. "] "
+    		end
+    		local fullLine = prefix .. msg
+
+    		-- Ring buffer: prune oldest entry when exceeding MaxLines
+    		while #entries >= maxLines do
+    			local oldest = table.remove(entries, 1)
+    			if oldest and oldest.Label.Parent then
+    				oldest.Label:Destroy()
+    			end
+    		end
+
+    		local lineLbl = Core.Text({
+    			Text = fullLine,
+    			Font = if monospace then Enum.Font.Code else Enum.Font.Gotham,
+    			TextSize = 12,
+    			RichText = richText,
+    			TextWrapped = true,
+    			TextXAlignment = Enum.TextXAlignment.Left,
+    			TextYAlignment = Enum.TextYAlignment.Top,
+    			Size = UDim2.new(1, 0, 0, 0),
+    			AutomaticSize = Enum.AutomaticSize.Y,
+    			LayoutOrder = Core.NextOrder(),
+    			Theme = { TextColor3 = colorKey },
+    			Parent = logScroll,
+    		})
+    		table.insert(entries, {
+    			Label = lineLbl,
+    			Raw = fullLine,
+    		})
+    		UpdateCounter()
+    		ScrollToBottom()
+    	end
+
+    	local function ClearLines()
+    		for i = #entries, 1, -1 do
+    			local item = entries[i]
+    			if item.Label.Parent then
+    				item.Label:Destroy()
+    			end
+    		end
+    		table.clear(entries)
+    		UpdateCounter()
+    		if logScroll.Parent then
+    			logScroll.CanvasPosition = Vector2.new(0, 0)
+    		end
+    	end
+
+    	maid:Give(autoBtn.MouseButton1Click:Connect(function()
+    		autoScroll = not autoScroll
+    		RefreshAutoButton()
+    		if autoScroll then
+    			ScrollToBottom()
+    		end
+    	end))
+    	maid:Give(copyBtn.MouseButton1Click:Connect(function()
+    		local lines: { string } = {}
+    		for _, item in entries do
+    			table.insert(lines, item.Raw)
+    		end
+    		local joined = table.concat(lines, "\n")
+    		local setclipboard = Core.GetEnvFn("setclipboard")
+    		local copied = type(setclipboard) == "function" and pcall(setclipboard, joined)
+    		Notifications:Notify({
+    			Title = if copied then "Console Copied" else "Clipboard Unavailable",
+    			Content = if copied
+    				then string.format("Copied %d log lines to clipboard.", #lines)
+    				else "Executor does not expose setclipboard.",
+    			Type = if copied then "Success" else "Info",
+    			Duration = 2.5,
+    		})
+    	end))
+    	maid:Give(clearBtn.MouseButton1Click:Connect(ClearLines))
+
+    	maid:Give(function()
+    		destroyed = true
+    		table.clear(entries)
+    	end)
+
+    	local api = Base.FinalizeControl(sectionCtx, row, titleLabel, o, maid, {
+    		Log = function(_, text: any, level: string?)
+    			AppendLine(text, level)
+    		end,
+    		Info = function(_, text: any)
+    			AppendLine(text, "Info")
+    		end,
+    		Success = function(_, text: any)
+    			AppendLine(text, "Success")
+    		end,
+    		Warn = function(_, text: any)
+    			AppendLine(text, "Warning")
+    		end,
+    		Error = function(_, text: any)
+    			AppendLine(text, "Error")
+    		end,
+    		Debug = function(_, text: any)
+    			AppendLine(text, "Debug")
+    		end,
+    		Clear = function(_)
+    			ClearLines()
+    		end,
+    		SetAutoScroll = function(_, state: boolean)
+    			autoScroll = state == true
+    			RefreshAutoButton()
+    			if autoScroll then
+    				ScrollToBottom()
+    			end
+    		end,
+    		GetAutoScroll = function(_): boolean
+    			return autoScroll
+    		end,
+    		GetLines = function(_): { string }
+    			local out: { string } = {}
+    			for _, item in entries do
+    				table.insert(out, item.Raw)
+    			end
+    			return out
     		end,
     	})
     	return api
@@ -15930,6 +16492,8 @@ return (function()
     				Divider = function(_) return Display.CreateDivider(sectionCtx) end,
     				Banner = function(_, cfg) return Display.CreateBanner(sectionCtx, cfg) end,
     				KeyValue = function(_, cfg) return Display.CreateKeyValue(sectionCtx, cfg) end,
+    				ProgressBar = function(_, cfg) return Display.CreateProgressBar(sectionCtx, cfg) end,
+    				Console = function(_, cfg) return Display.CreateConsole(sectionCtx, cfg) end,
     				PlayerProfile = function(_, cfg) return Display.CreatePlayerProfile(sectionCtx, cfg) end,
     				SetTitle = function(_, newText: string)
     					baseTitle = tostring(newText)

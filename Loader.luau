@@ -77,6 +77,19 @@ local function Trim(s: any): string
 	return trimmed or ""
 end
 
+local function UrlEncode(s: string): string
+	local clean = Trim(s)
+	local encoded = string.gsub(clean, "([^%w%-_%.~])", function(c)
+		return string.format("%%%02X", string.byte(c))
+	end)
+	return encoded
+end
+
+local function WithCacheBuster(url: string, key: string, val: string): string
+	local sep = if string.find(url, "?", 1, true) then "&" else "?"
+	return url .. sep .. key .. "=" .. UrlEncode(val)
+end
+
 local function EnsureCacheFolders(): boolean
 	if not hasFs then
 		return false
@@ -182,9 +195,9 @@ if hasFs then
 	cachedCode = SafeReadFile(cacheFilePath)
 end
 
--- 2) Query remote version.txt quickly (network failure falls back silently to local cache)
+-- 2) Query remote version.txt with timestamp cache-buster (bypasses GitHub's 5-min CDN cache!)
 local remoteVersion = ""
-local rawRemoteVer = HttpGetText(VERSION_URL)
+local rawRemoteVer = HttpGetText(WithCacheBuster(VERSION_URL, "t", tostring(os.time())))
 if rawRemoteVer then
 	local parsed = Trim(rawRemoteVer)
 	if IsValidVersion(parsed) then
@@ -197,8 +210,15 @@ local needDownload = forceRefresh
 	or (cachedCode == nil)
 	or (remoteVersion ~= "" and remoteVersion ~= localVersion)
 
+local function ResolveFreshBundleUrl(): string
+	if remoteVersion ~= "" then
+		return WithCacheBuster(BUNDLE_URL, "v", remoteVersion)
+	end
+	return WithCacheBuster(BUNDLE_URL, "t", tostring(os.time()))
+end
+
 if needDownload then
-	local downloaded = HttpGetText(BUNDLE_URL)
+	local downloaded = HttpGetText(ResolveFreshBundleUrl())
 	local compiledFn, compileErr = CompileBundle(downloaded)
 	if compiledFn and downloaded then
 		-- Validated Luau code -> safe to persist to disk cache
@@ -228,7 +248,7 @@ if cachedFn then
 	return cachedFn()
 end
 
-local freshCode = HttpGetText(BUNDLE_URL)
+local freshCode = HttpGetText(ResolveFreshBundleUrl())
 local freshFn, freshErr = CompileBundle(freshCode)
 if freshFn and freshCode then
 	if hasFs then

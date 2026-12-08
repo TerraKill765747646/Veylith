@@ -83,9 +83,10 @@ local Veylith = (function(base)
     local function compile(c) if type(c) ~= "string" or #c < 256 or c:lower():find("^%s*<") then return nil end local fn = loadstring(c) return if type(fn) == "function" then fn else nil end
     local locV = if hasFs and select(2, pcall(isf, vFile)) then (select(2, pcall(rf, vFile)) or ""):match("^%s*(.-)%s*$") else ""
     local cached = if hasFs and select(2, pcall(isf, cFile)) then select(2, pcall(rf, cFile)) else nil
-    local remV = (get(base .. "version.txt") or ""):match("^%s*([%w%.%-_]+)%s*$") or ""
+    local remV = (get(base .. "version.txt?t=" .. tostring(os.time())) or ""):match("^%s*([%w%.%-_]+)%s*$") or ""
     if cached and (remV == "" or remV == locV) then local fn = compile(cached) if fn then return fn() end end
-    local fresh = get(base .. "dist/Veylith.luau")
+    local q = if remV ~= "" then ("?v=" .. remV) else ("?t=" .. tostring(os.time()))
+    local fresh = get(base .. "dist/Veylith.luau" .. q)
     local fn = compile(fresh)
     if fn then
         if hasFs then pcall(wf, cFile, fresh) if remV ~= "" then pcall(wf, vFile, remV) end end
@@ -153,7 +154,7 @@ Veylith/
 │       ├── Base.luau          # Общая обёртка контрола, hover/press, Locked-щит, поиск
 │       ├── Inputs.luau        # Button, Toggle, Slider, Input / Textbox
 │       ├── Selection.luau     # Dropdown (Single/Multi + поиск), Checklist, Keybind, ColorPicker
-│       └── Display.luau       # Label, Paragraph, Divider, Banner, KeyValue, PlayerProfile (3D/2D)
+│       └── Display.luau       # Label (+Bind), Paragraph, Divider, Banner, KeyValue, ProgressBar, Console, PlayerProfile (3D/2D)
 ├── tools/
 │   └── generate_atlas.py      # Генератор assets/icons_atlas.png на Pillow (4x суперсэмплинг)
 ├── dist/
