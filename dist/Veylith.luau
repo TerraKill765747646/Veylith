@@ -1208,7 +1208,8 @@ return (function()
     end
 
     ----------------------------------------------------------------------------------------------------
-    -- Cinematic Unload Effects ("Random" | "Thanos" | "Shatter" | "Implode" | "Glitch" | "Instant")
+    -- Cinematic Unload Effects
+    -- ("Random" | "Thanos" | "Shatter" | "Implode" | "Glitch" | "Collapse" | "Explosion" | "Instant")
     ----------------------------------------------------------------------------------------------------
 
     export type UnloadElementSnap = {
@@ -1231,9 +1232,10 @@ return (function()
     	SideSize: Vector2?,
     	SectionRects: { { Pos: Vector2, Size: Vector2 } },
     	Elements: { UnloadElementSnap }?,
+    	DetachElements: { UnloadElementSnap }?,
     }
 
-    local UNLOAD_EFFECT_POOL = { "Thanos", "Shatter", "Implode", "Glitch" }
+    local UNLOAD_EFFECT_POOL = { "Thanos", "Shatter", "Implode", "Glitch", "Collapse", "Explosion" }
     local fxRng = Random.new()
 
     local function MakeFxBox(parent: Instance, x: number, y: number, w: number, h: number, color: Color3, rot: number?, cornerRad: number?, z: number?): Frame
@@ -1284,7 +1286,12 @@ return (function()
     	local chosen = "thanos"
     	if raw == "random" then
     		chosen = string.lower(UNLOAD_EFFECT_POOL[fxRng:NextInteger(1, #UNLOAD_EFFECT_POOL)])
-    	elseif raw == "thanos" or raw == "shatter" or raw == "implode" or raw == "glitch" then
+    	elseif raw == "thanos"
+    		or raw == "shatter"
+    		or raw == "implode"
+    		or raw == "glitch"
+    		or raw == "collapse"
+    		or raw == "explosion" then
     		chosen = raw
     	else
     		chosen = string.lower(UNLOAD_EFFECT_POOL[fxRng:NextInteger(1, #UNLOAD_EFFECT_POOL)])
@@ -1305,7 +1312,7 @@ return (function()
     	end
 
     	-- Hard safety failsafe guarantees FinalizeUnload ALWAYS runs even under extreme lag
-    	task.delay(2.0, FinishOnce)
+    	task.delay(2.3, FinishOnce)
 
     	local overlay = Instance.new("ScreenGui")
     	overlay.Name = "VLTH_UnloadFX_" .. tostring(fxRng:NextInteger(100000, 999999))
@@ -1908,7 +1915,560 @@ return (function()
     	end
 
     	------------------------------------------------------------------------------------------------
-    	-- 4) Glitch (CRT Horizontal Jitter + Vertical Collapse into 2px Accent Line -> Point)
+    	-- 4 & 5) Detached UI Physics: "Collapse" (Slice + Gravity Drop) & "Explosion" (Radial Detonation)
+    	-- Detaches REAL live UI controls into a UIScale-matched FXOverlay so fonts & graphics stay razor-sharp!
+    	------------------------------------------------------------------------------------------------
+    	if chosen == "collapse" or chosen == "explosion" then
+    		local scale = if snap.WrapperScale then math.max(0.5, snap.WrapperScale.Scale) else 1
+    		local fxOverlay = Instance.new("Frame")
+    		fxOverlay.Name = "FXOverlay"
+    		fxOverlay.Size = UDim2.fromScale(1, 1)
+    		fxOverlay.BackgroundTransparency = 1
+    		fxOverlay.ClipsDescendants = false
+    		fxOverlay.ZIndex = 999
+    		fxOverlay.Active = false
+    		pcall(function()
+    			local anyOverlay: any = fxOverlay
+    			anyOverlay.Interactable = false
+    		end)
+    		fxOverlay.Parent = overlay
+
+    		local fxScale = Instance.new("UIScale")
+    		fxScale.Scale = scale
+    		fxScale.Parent = fxOverlay
+
+    		local overlayOrigin = fxOverlay.AbsolutePosition
+    		local viewSize = overlay.AbsoluteSize
+    		local screenW = math.max(320, viewSize.X / scale)
+    		local screenH = math.max(240, viewSize.Y / scale)
+    		local winCenterX = (cx - overlayOrigin.X) / scale
+    		local winCenterY = (cy - overlayOrigin.Y) / scale
+
+    		type PhysicsBody = {
+    			Inst: GuiObject,
+    			X: number,
+    			Y: number,
+    			HalfW: number,
+    			HalfH: number,
+    			Vx: number,
+    			Vy: number,
+    			Rot: number,
+    			VRot: number,
+    			Delay: number,
+    			Settled: boolean,
+    		}
+
+    		type SparkItem = {
+    			Inst: Frame,
+    			X: number,
+    			Y: number,
+    			Vx: number,
+    			Vy: number,
+    			Rot: number,
+    			VRot: number,
+    			Life: number,
+    			MaxLife: number,
+    		}
+
+    		local bodies: { PhysicsBody } = {}
+    		local sparks: { SparkItem } = {}
+    		local sliceLines: { { Inst: Frame, StartAt: number, TargetW: number } } = {}
+    		local flashRing: Frame? = nil
+    		local flashStroke: UIStroke? = nil
+    		local flashCore: Frame? = nil
+
+    		local origPos = snap.Wrapper.Position
+    		local origScaleVal = if snap.WrapperScale then snap.WrapperScale.Scale else 1
+    		local detached = false
+    		local fadeEntries: { PropEntry }? = nil
+
+    		local function SpawnGlassPanel(absX: number, absY: number, absW: number, absH: number, col: Color3): PhysicsBody
+    			local uW = math.max(16, absW / scale)
+    			local uH = math.max(16, absH / scale)
+    			local uCx = (absX - overlayOrigin.X + absW * 0.5) / scale
+    			local uCy = (absY - overlayOrigin.Y + absH * 0.5) / scale
+
+    			local panel = Instance.new("Frame")
+    			panel.Name = "DetachedGlassPanel"
+    			panel.AnchorPoint = Vector2.new(0.5, 0.5)
+    			panel.Position = UDim2.fromOffset(math.round(uCx), math.round(uCy))
+    			panel.Size = UDim2.fromOffset(math.round(uW), math.round(uH))
+    			panel.BackgroundColor3 = col
+    			panel.BackgroundTransparency = 0.08
+    			panel.BorderSizePixel = 0
+    			panel.Active = false
+    			panel.ZIndex = 2
+    			local c = Instance.new("UICorner")
+    			c.CornerRadius = UDim.new(0, 10)
+    			c.Parent = panel
+    			local st = Instance.new("UIStroke")
+    			st.Color = p.Stroke
+    			st.Thickness = 1
+    			st.Transparency = 0.25
+    			st.Parent = panel
+    			panel.Parent = fxOverlay
+
+    			return {
+    				Inst = panel,
+    				X = uCx,
+    				Y = uCy,
+    				HalfW = uW * 0.5,
+    				HalfH = uH * 0.5,
+    				Vx = 0,
+    				Vy = 0,
+    				Rot = 0,
+    				VRot = 0,
+    				Delay = 0,
+    				Settled = false,
+    			}
+    		end
+
+    		local function DetachAllBodies()
+    			if detached then
+    				return
+    			end
+    			detached = true
+
+    			-- Refresh overlay origin & viewport metrics right at detachment
+    			overlayOrigin = fxOverlay.AbsolutePosition
+    			viewSize = overlay.AbsoluteSize
+    			screenW = math.max(320, viewSize.X / scale)
+    			screenH = math.max(240, viewSize.Y / scale)
+    			winCenterX = (cx - overlayOrigin.X) / scale
+    			winCenterY = (cy - overlayOrigin.Y) / scale
+
+    			-- 1) Capture ALL live AbsolutePosition / AbsoluteSize BEFORE reparenting anything!
+    			local sourceList = snap.DetachElements or snap.Elements or {}
+    			type CapturedItem = {
+    				Inst: GuiObject,
+    				AbsPos: Vector2,
+    				AbsSize: Vector2,
+    			}
+    			local captured: { CapturedItem } = {}
+    			local seenInst: { [Instance]: boolean } = {}
+    			for _, elem in sourceList do
+    				local inst = elem.Inst
+    				if inst and inst.Parent and not seenInst[inst] then
+    					local sz = inst.AbsoluteSize
+    					if sz.X >= 8 and sz.Y >= 8 then
+    						seenInst[inst] = true
+    						table.insert(captured, {
+    							Inst = inst,
+    							AbsPos = inst.AbsolutePosition,
+    							AbsSize = sz,
+    						})
+    					end
+    				end
+    			end
+
+    			-- 2) Split the background glass shell of MainWindow & Sidebar into 3-4 falling glass chunks
+    			local mx0, my0, mw0, mh0 = snap.MainPos.X, snap.MainPos.Y, snap.MainSize.X, snap.MainSize.Y
+    			if chosen == "collapse" then
+    				local stripH = mh0 / 3
+    				for sIdx = 0, 2 do
+    					local pb = SpawnGlassPanel(mx0, my0 + sIdx * stripH, mw0, stripH - 2, p.Background)
+    					table.insert(bodies, pb)
+    				end
+    			else
+    				local hw = mw0 * 0.5
+    				local hh = mh0 * 0.5
+    				for gy = 0, 1 do
+    					for gx = 0, 1 do
+    						local pb = SpawnGlassPanel(mx0 + gx * hw, my0 + gy * hh, hw - 2, hh - 2, p.Background)
+    						table.insert(bodies, pb)
+    					end
+    				end
+    			end
+    			if snap.SidePos and snap.SideSize then
+    				local sb = SpawnGlassPanel(snap.SidePos.X, snap.SidePos.Y, snap.SideSize.X, snap.SideSize.Y, p.Sidebar)
+    				table.insert(bodies, sb)
+    			end
+
+    			-- 3) Reparent real UI controls into FXOverlay with exact scale-compensated geometry
+    			for _, cap in captured do
+    				local inst = cap.Inst
+    				local uW = math.max(8, cap.AbsSize.X / scale)
+    				local uH = math.max(8, cap.AbsSize.Y / scale)
+    				local uCx = (cap.AbsPos.X - overlayOrigin.X + cap.AbsSize.X * 0.5) / scale
+    				local uCy = (cap.AbsPos.Y - overlayOrigin.Y + cap.AbsSize.Y * 0.5) / scale
+
+    				inst.AutomaticSize = Enum.AutomaticSize.None
+    				inst.Size = UDim2.fromOffset(math.round(uW), math.round(uH))
+    				inst.AnchorPoint = Vector2.new(0.5, 0.5)
+    				inst.Position = UDim2.fromOffset(math.round(uCx), math.round(uCy))
+    				inst.Active = false
+    				inst.ZIndex = 10
+    				pcall(function()
+    					local anyInst: any = inst
+    					anyInst.Interactable = false
+    				end)
+    				inst.Parent = fxOverlay
+
+    				table.insert(bodies, {
+    					Inst = inst,
+    					X = uCx,
+    					Y = uCy,
+    					HalfW = uW * 0.5,
+    					HalfH = uH * 0.5,
+    					Vx = 0,
+    					Vy = 0,
+    					Rot = inst.Rotation,
+    					VRot = 0,
+    					Delay = 0,
+    					Settled = false,
+    				})
+    			end
+
+    			-- 4) Hide emptied Wrapper shell cleanly
+    			if snap.WrapperScale then
+    				snap.WrapperScale.Scale = origScaleVal
+    			end
+    			if snap.Wrapper.Parent then
+    				snap.Wrapper.Position = origPos
+    				snap.Wrapper.Visible = false
+    			end
+
+    			-- 5) Assign initial velocities & release timings
+    			local topU = (minY - overlayOrigin.Y) / scale
+    			local botU = (maxY - overlayOrigin.Y) / scale
+    			local spanY = math.max(1, botU - topU)
+
+    			for _, body in bodies do
+    				if chosen == "collapse" then
+    					-- Bottom-to-top cascade (0.00s .. 0.16s) so lower elements collapse first
+    					local fracFromBottom = math.clamp((botU - body.Y) / spanY, 0, 1)
+    					body.Delay = fracFromBottom * 0.14 + fxRng:NextNumber(0, 0.025)
+    					body.Vx = fxRng:NextNumber(-85, 85)
+    					body.Vy = fxRng:NextNumber(-35, 45)
+    					body.VRot = fxRng:NextNumber(-95, 95)
+    				else
+    					-- Radial detonation impulse from window center
+    					local dx = body.X - winCenterX
+    					local dy = body.Y - winCenterY
+    					local dist = math.sqrt(dx * dx + dy * dy)
+    					local dirX: number
+    					local dirY: number
+    					if dist < 10 then
+    						local a = fxRng:NextNumber(0, math.pi * 2)
+    						dirX = math.cos(a)
+    						dirY = math.sin(a)
+    					else
+    						dirX = dx / dist
+    						dirY = dy / dist
+    					end
+    					-- Add slight angular jitter for organic scatter
+    					local jitter = fxRng:NextNumber(-0.22, 0.22)
+    					local cosJ, sinJ = math.cos(jitter), math.sin(jitter)
+    					local rdx = dirX * cosJ - dirY * sinJ
+    					local rdy = dirX * sinJ + dirY * cosJ
+    					local speed = fxRng:NextNumber(550, 1100)
+    					body.Vx = rdx * speed
+    					body.Vy = rdy * speed - fxRng:NextNumber(90, 240)
+    					body.VRot = fxRng:NextNumber(-240, 240)
+    					body.Delay = 0
+    				end
+    			end
+    		end
+
+    		if chosen == "collapse" then
+    			-- Phase 1 visual: 3 sharp accent slice lines sweeping across the window
+    			local slashSpecs = {
+    				{ yFrac = 0.26, rot = -7, startAt = 0.00 },
+    				{ yFrac = 0.56, rot = 5, startAt = 0.04 },
+    				{ yFrac = 0.80, rot = -4, startAt = 0.08 },
+    			}
+    			for _, spec in slashSpecs do
+    				local sy = (minY - overlayOrigin.Y + totalH * spec.yFrac) / scale
+    				local sw = (totalW / scale) * 1.08
+    				local line = Instance.new("Frame")
+    				line.AnchorPoint = Vector2.new(0.5, 0.5)
+    				line.Position = UDim2.fromOffset(math.round(winCenterX), math.round(sy))
+    				line.Size = UDim2.fromOffset(4, 2)
+    				line.Rotation = spec.rot
+    				line.BackgroundColor3 = p.AccentGlow
+    				line.BackgroundTransparency = 1
+    				line.BorderSizePixel = 0
+    				line.ZIndex = 40
+    				line.Parent = fxOverlay
+    				local st = Instance.new("UIStroke")
+    				st.Color = p.AccentBright
+    				st.Thickness = 1
+    				st.Transparency = 0.35
+    				st.Parent = line
+    				table.insert(sliceLines, { Inst = line, StartAt = spec.startAt, TargetW = sw })
+    			end
+    		else
+    			-- Phase 1 visual: bright center flash + shockwave ring + 42 flying sparks
+    			local fCore = Instance.new("Frame")
+    			fCore.AnchorPoint = Vector2.new(0.5, 0.5)
+    			fCore.Position = UDim2.fromOffset(math.round(winCenterX), math.round(winCenterY))
+    			fCore.Size = UDim2.fromOffset(42, 42)
+    			fCore.BackgroundColor3 = p.AccentGlow
+    			fCore.BackgroundTransparency = 0.15
+    			fCore.BorderSizePixel = 0
+    			fCore.ZIndex = 42
+    			local fCoreC = Instance.new("UICorner")
+    			fCoreC.CornerRadius = UDim.new(1, 0)
+    			fCoreC.Parent = fCore
+    			fCore.Parent = fxOverlay
+    			flashCore = fCore
+
+    			local fRing = Instance.new("Frame")
+    			fRing.AnchorPoint = Vector2.new(0.5, 0.5)
+    			fRing.Position = UDim2.fromOffset(math.round(winCenterX), math.round(winCenterY))
+    			fRing.Size = UDim2.fromOffset(36, 36)
+    			fRing.BackgroundTransparency = 1
+    			fRing.ZIndex = 41
+    			local fRingC = Instance.new("UICorner")
+    			fRingC.CornerRadius = UDim.new(1, 0)
+    			fRingC.Parent = fRing
+    			local fRingSt = Instance.new("UIStroke")
+    			fRingSt.Color = p.AccentGlow
+    			fRingSt.Thickness = 2.6
+    			fRingSt.Transparency = 0.05
+    			fRingSt.Parent = fRing
+    			fRing.Parent = fxOverlay
+    			flashRing = fRing
+    			flashStroke = fRingSt
+
+    			local sparkCols = { p.AccentGlow, p.AccentBright, p.Accent, p.AccentText }
+    			for i = 1, 42 do
+    				local sz = if (i % 3 == 0) then 4 else 3
+    				local sp = Instance.new("Frame")
+    				sp.AnchorPoint = Vector2.new(0.5, 0.5)
+    				sp.Position = UDim2.fromOffset(math.round(winCenterX), math.round(winCenterY))
+    				sp.Size = UDim2.fromOffset(sz, sz)
+    				sp.BackgroundColor3 = sparkCols[fxRng:NextInteger(1, #sparkCols)]
+    				sp.BackgroundTransparency = 0.08
+    				sp.BorderSizePixel = 0
+    				local r0 = fxRng:NextNumber(0, 360)
+    				sp.Rotation = r0
+    				sp.ZIndex = 43
+    				sp.Parent = fxOverlay
+
+    				local ang = ((i - 1) / 42) * math.pi * 2 + fxRng:NextNumber(-0.15, 0.15)
+    				local spd = fxRng:NextNumber(340, 860)
+    				table.insert(sparks, {
+    					Inst = sp,
+    					X = winCenterX,
+    					Y = winCenterY,
+    					Vx = math.cos(ang) * spd,
+    					Vy = math.sin(ang) * spd - fxRng:NextNumber(40, 140),
+    					Rot = r0,
+    					VRot = fxRng:NextNumber(-460, 460),
+    					Life = 0,
+    					MaxLife = fxRng:NextNumber(0.42, 0.72),
+    				})
+    			end
+    		end
+
+    		local phase1End = if chosen == "collapse" then 0.14 else 0.06
+    		local phase2End = if chosen == "collapse" then 1.15 else 1.25
+    		local totalDur = if chosen == "collapse" then 1.50 else 1.55
+    		local lastClock = started
+
+    		fxConn = RunService.Heartbeat:Connect(function()
+    			local now = os.clock()
+    			local dt = math.clamp(now - lastClock, 0.001, 0.04)
+    			lastClock = now
+    			local elapsed = now - started
+
+    			-- Phase 1: Slice lines (Collapse) OR Detonation flash (Explosion)
+    			if elapsed < phase1End then
+    				if chosen == "collapse" then
+    					if snap.Wrapper.Parent then
+    						local jx = fxRng:NextInteger(-2, 2)
+    						local jy = fxRng:NextInteger(-2, 2)
+    						snap.Wrapper.Position = OffsetUDim2(origPos, jx, jy)
+    					end
+    					for _, sl in sliceLines do
+    						local lk = math.clamp((elapsed - sl.StartAt) / 0.09, 0, 1)
+    						if lk > 0 then
+    							sl.Inst.Size = UDim2.fromOffset(math.round(math.max(4, sl.TargetW * lk)), 2)
+    							sl.Inst.BackgroundTransparency = math.clamp(0.05 + lk * 0.45, 0, 1)
+    						end
+    					end
+    				else
+    					local k = math.clamp(elapsed / phase1End, 0, 1)
+    					if snap.WrapperScale then
+    						snap.WrapperScale.Scale = origScaleVal * (1 + 0.03 * k)
+    					end
+    					if flashCore then
+    						local sz = math.round(42 + 120 * k)
+    						flashCore.Size = UDim2.fromOffset(sz, sz)
+    						flashCore.BackgroundTransparency = 0.15 + 0.35 * k
+    					end
+    					if flashRing then
+    						local sz = math.round(36 + 150 * k)
+    						flashRing.Size = UDim2.fromOffset(sz, sz)
+    					end
+    				end
+    			else
+    				if not detached then
+    					DetachAllBodies()
+    				end
+
+    				-- Fade out slice lines / detonation shockwave cleanly during Phase 2
+    				local p2Elapsed = elapsed - phase1End
+    				if chosen == "collapse" then
+    					local sFade = math.clamp(p2Elapsed / 0.14, 0, 1)
+    					for _, sl in sliceLines do
+    						if sl.Inst.Visible then
+    							sl.Inst.BackgroundTransparency = math.clamp(0.45 + 0.55 * sFade, 0, 1)
+    							if sFade >= 1 then
+    								sl.Inst.Visible = false
+    							end
+    						end
+    					end
+    				else
+    					if flashCore and flashCore.Visible then
+    						local cf = math.clamp(p2Elapsed / 0.18, 0, 1)
+    						local sz = math.round(162 + 110 * cf)
+    						flashCore.Size = UDim2.fromOffset(sz, sz)
+    						flashCore.BackgroundTransparency = math.clamp(0.50 + 0.50 * cf, 0, 1)
+    						if cf >= 1 then
+    							flashCore.Visible = false
+    						end
+    					end
+    					if flashRing and flashStroke and flashRing.Visible then
+    						local rf = math.clamp(p2Elapsed / 0.36, 0, 1)
+    						local rEase = TweenService:GetValue(rf, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    						local sz = math.round(186 + 380 * rEase)
+    						flashRing.Size = UDim2.fromOffset(sz, sz)
+    						flashStroke.Transparency = math.clamp(0.05 + 0.95 * rEase, 0, 1)
+    						if rf >= 1 then
+    							flashRing.Visible = false
+    						end
+    					end
+    				end
+
+    				-- Step detached rigid UI bodies with exact rotated OBB boundary collisions
+    				viewSize = overlay.AbsoluteSize
+    				screenW = math.max(320, viewSize.X / scale)
+    				screenH = math.max(240, viewSize.Y / scale)
+
+    				local function ComputeOBBExtents(halfW: number, halfH: number, rotDeg: number): (number, number)
+    					local rad = math.rad(rotDeg)
+    					local ac = math.abs(math.cos(rad))
+    					local as = math.abs(math.sin(rad))
+    					local extX = math.min(halfW * ac + halfH * as, screenW * 0.5)
+    					local extY = math.min(halfW * as + halfH * ac, screenH * 0.5)
+    					return extX, extY
+    				end
+
+    				local gravity = if chosen == "collapse" then 1900 else 1550
+    				local airDrag = if chosen == "collapse" then math.exp(-0.25 * dt) else math.exp(-1.35 * dt)
+    				local floorRest = if chosen == "collapse" then 0.25 else 0.28
+    				local wallRest = if chosen == "explosion" then 0.58 else 0.30
+    				local settleK = math.min(1, dt * 11)
+
+    				for _, b in bodies do
+    					if p2Elapsed >= b.Delay then
+    						b.Vx *= airDrag
+    						b.Vy = b.Vy * airDrag + gravity * dt
+    						b.X += b.Vx * dt
+    						b.Y += b.Vy * dt
+    						b.Rot += b.VRot * dt
+
+    						local extX, extY = ComputeOBBExtents(b.HalfW, b.HalfH, b.Rot)
+
+    						-- Left & right screen walls (OBB-projected extX)
+    						if b.X < extX then
+    							b.X = extX
+    							if b.Vx < 0 then
+    								b.Vx = math.abs(b.Vx) * wallRest
+    							end
+    							b.VRot = -b.VRot * 0.65
+    						elseif b.X > screenW - extX then
+    							b.X = screenW - extX
+    							if b.Vx > 0 then
+    								b.Vx = -math.abs(b.Vx) * wallRest
+    							end
+    							b.VRot = -b.VRot * 0.65
+    						end
+
+    						-- Ceiling bounce for Explosion (OBB-projected extY)
+    						if chosen == "explosion" and b.Y < extY then
+    							b.Y = extY
+    							if b.Vy < 0 then
+    								b.Vy = math.abs(b.Vy) * 0.45
+    							end
+    						end
+
+    						-- Floor collision (OBB-projected extY) + smooth flat-edge settling to nearest 90 deg
+    						local floorY = screenH - extY
+    						if b.Y > floorY then
+    							b.Y = floorY
+    							if b.Vy > 85 then
+    								b.Vy = -b.Vy * floorRest
+    								b.Vx *= 0.86
+    								b.VRot *= 0.68
+    							else
+    								b.Vy = 0
+    								b.Vx *= 0.86
+    								b.VRot *= 0.68
+    								b.Settled = true
+    								local targetRot = math.round(b.Rot / 90) * 90
+    								b.Rot = b.Rot + (targetRot - b.Rot) * settleK
+    								if math.abs(targetRot - b.Rot) < 0.4 then
+    									b.Rot = targetRot
+    									b.VRot = 0
+    								end
+    							end
+    							-- Re-evaluate OBB extents AFTER rotation adjustment and clamp strictly inside viewport
+    							extX, extY = ComputeOBBExtents(b.HalfW, b.HalfH, b.Rot)
+    							b.X = math.clamp(b.X, extX, math.max(extX, screenW - extX))
+    							b.Y = math.min(b.Y, screenH - extY)
+    						end
+
+    						if b.Inst.Parent then
+    							b.Inst.Position = UDim2.fromOffset(math.round(b.X), math.round(b.Y))
+    							b.Inst.Rotation = b.Rot
+    						end
+    					end
+    				end
+    			end
+
+    			-- Step explosion sparks (active from Phase 1 into Phase 2)
+    			if #sparks > 0 then
+    				local spDrag = math.exp(-2.6 * dt)
+    				for _, sp in sparks do
+    					sp.Life += dt
+    					if sp.Life < sp.MaxLife then
+    						sp.Vx *= spDrag
+    						sp.Vy = sp.Vy * spDrag + 420 * dt
+    						sp.X += sp.Vx * dt
+    						sp.Y += sp.Vy * dt
+    						sp.Rot += sp.VRot * dt
+    						local lf = sp.Life / sp.MaxLife
+    						sp.Inst.Position = UDim2.fromOffset(math.round(sp.X), math.round(sp.Y))
+    						sp.Inst.Rotation = sp.Rot
+    						sp.Inst.BackgroundTransparency = math.clamp(0.08 + 0.92 * (lf * lf), 0, 1)
+    					elseif sp.Inst.Visible then
+    						sp.Inst.Visible = false
+    					end
+    				end
+    			end
+
+    			-- Phase 3: Smooth fade-out of every detached control & glass panel -> RootMaid:Clean()
+    			if elapsed >= phase2End then
+    				if not fadeEntries then
+    					fadeEntries = CollectEntries(fxOverlay)
+    				end
+    				local fK = math.clamp((elapsed - phase2End) / math.max(0.01, totalDur - phase2End), 0, 1)
+    				local fEase = TweenService:GetValue(fK, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    				ApplyAlpha(fadeEntries :: { PropEntry }, 1 - fEase)
+    			end
+
+    			if elapsed >= totalDur then
+    				FinishOnce()
+    			end
+    		end)
+    		return
+    	end
+
+    	------------------------------------------------------------------------------------------------
+    	-- 6) Glitch (CRT Horizontal Jitter + Vertical Collapse into 2px Accent Line -> Point)
     	------------------------------------------------------------------------------------------------
     	local origPos = snap.Wrapper.Position
     	local glitchBars: { Frame } = {}
@@ -16372,6 +16932,7 @@ return (function()
 
     			local secInternal = {
     				Card = card,
+    				Header = secHeader,
     				ContentFrame = cardInner,
     				Stroke = cardStroke,
     				Container = container,
@@ -16815,7 +17376,7 @@ return (function()
     		dangerSection:Dropdown({
     			Name = "Unload Effect",
     			Flag = "vlth_unload_effect",
-    			Options = if unloadHooks then unloadHooks.ListEffects() else { "Random", "Thanos", "Shatter", "Implode", "Glitch", "Instant" },
+    			Options = if unloadHooks then unloadHooks.ListEffects() else { "Random", "Thanos", "Shatter", "Implode", "Glitch", "Collapse", "Explosion", "Instant" },
     			Default = if unloadHooks then unloadHooks.GetEffect() else "Random",
     			Tooltip = "Select the visual effect played when unloading Veylith.",
     			Callback = function(choice)
@@ -16897,47 +17458,60 @@ return (function()
 
     		local sectionRects: { { Pos: Vector2, Size: Vector2 } } = {}
     		local elements: { { Inst: GuiObject, Pos: Vector2, Size: Vector2, Color: Color3 } } = {}
+    		local detachElements: { { Inst: GuiObject, Pos: Vector2, Size: Vector2, Color: Color3 } } = {}
     		local seen: { [Instance]: boolean } = {}
+    		local seenDetach: { [Instance]: boolean } = {}
 
-    		local function PushElement(inst: GuiObject?, fallbackColor: Color3?)
-    			if not inst or seen[inst] or not inst.Visible then
+    		local function PushElement(inst: GuiObject?, fallbackColor: Color3?, includeDetach: boolean?)
+    			if not inst or not inst.Visible then
     				return
     			end
     			local sz = inst.AbsoluteSize
     			if sz.X < 8 or sz.Y < 8 then
     				return
     			end
-    			seen[inst] = true
     			local col = if inst.BackgroundTransparency < 0.85 then inst.BackgroundColor3 else (fallbackColor or Theme.Current.Surface)
-    			table.insert(elements, {
+    			local entry = {
     				Inst = inst,
     				Pos = inst.AbsolutePosition,
     				Size = sz,
     				Color = col,
-    			})
+    			}
+    			if not seen[inst] then
+    				seen[inst] = true
+    				table.insert(elements, entry)
+    			end
+    			if includeDetach and not seenDetach[inst] then
+    				seenDetach[inst] = true
+    				table.insert(detachElements, entry)
+    			end
     		end
 
-    		-- 1) Header controls & brand
-    		PushElement(brandBox, Theme.Current.AccentBright)
-    		PushElement(searchWrap, Theme.Current.Surface)
-    		PushElement(profilePill, Theme.Current.Surface)
-    		PushElement(minBtn, Theme.Current.Surface)
-    		PushElement(closeBtn, Theme.Current.Surface)
+    		-- 1) Header controls & brand (independent non-nested elements for Detached UI Physics!)
+    		PushElement(sidebarToggleBtn, Theme.Current.Surface, true)
+    		PushElement(brandBox, Theme.Current.AccentBright, true)
+    		PushElement(searchWrap, Theme.Current.Surface, true)
+    		PushElement(profilePill, Theme.Current.Surface, true)
+    		PushElement(minBtn, Theme.Current.Surface, true)
+    		PushElement(closeBtn, Theme.Current.Surface, true)
 
     		-- 2) Sidebar crest & tab buttons
-    		PushElement(crest, Theme.Current.Accent)
-    		for _, t in tabs do
-    			local btn: GuiObject? = t.Button
-    			if btn then
-    				PushElement(btn, if selectedTab == t then Theme.Current.Accent else Theme.Current.Surface)
+    		local hasSide = sidebarVisible and sidebar.Visible and sidebar.AbsoluteSize.X > 10
+    		if hasSide then
+    			PushElement(crest, Theme.Current.Accent, true)
+    			for _, t in tabs do
+    				local btn: GuiObject? = t.Button
+    				if btn then
+    					PushElement(btn, if selectedTab == t then Theme.Current.Accent else Theme.Current.Surface, true)
+    				end
     			end
     		end
 
     		-- 3) Visible sections & visible control rows clipped to pagesHost viewport
     		local hostTop = pagesHost.AbsolutePosition.Y - 8
     		local hostBot = pagesHost.AbsolutePosition.Y + pagesHost.AbsoluteSize.Y + 8
-    		if selectedTab and type(selectedTab.Sections) == "table" then
-    			for _, sec in selectedTab.Sections do
+    		local function CollectTabSections(secList: { any })
+    			for _, sec in secList do
     				local cardInst: Frame? = sec.Card
     				if cardInst and cardInst.Visible and cardInst.AbsoluteSize.X > 16 and cardInst.AbsoluteSize.Y > 16 then
     					local cTop = cardInst.AbsolutePosition.Y
@@ -16947,29 +17521,45 @@ return (function()
     							Pos = cardInst.AbsolutePosition,
     							Size = cardInst.AbsoluteSize,
     						})
+    						-- Detach section header independently (not parent cardInst, avoiding nested detachment!)
+    						local hdr: GuiObject? = sec.Header
+    						if hdr and hdr.Visible then
+    							local hTop = hdr.AbsolutePosition.Y
+    							local hBot = hTop + hdr.AbsoluteSize.Y
+    							if hBot > hostTop and hTop < hostBot then
+    								PushElement(hdr, Theme.Current.Surface, true)
+    							end
+    						end
     						-- Individual control rows inside section Container
-    						local rowCount = 0
     						local cont: Frame? = sec.Container
-    						if cont then
+    						if cont and cont.Visible then
     							for _, child in cont:GetChildren() do
     								if child:IsA("GuiObject") and child.Visible then
     									local rTop = child.AbsolutePosition.Y
     									local rBot = rTop + child.AbsoluteSize.Y
     									if rBot > hostTop and rTop < hostBot and child.AbsoluteSize.X > 16 and child.AbsoluteSize.Y > 10 then
-    										PushElement(child, Theme.Current.Muted)
-    										rowCount += 1
+    										PushElement(child, Theme.Current.Muted, true)
     									end
     								end
     							end
     						end
-    						-- Include the section card itself so its background/header dissolves along the wave
-    						PushElement(cardInst, Theme.Current.Surface)
+    						-- Include cardInst for Thanos wave dissolution (not detached as parent of rows!)
+    						PushElement(cardInst, Theme.Current.Surface, false)
     					end
     				end
     			end
     		end
 
-    		local hasSide = sidebarVisible and sidebar.Visible and sidebar.AbsoluteSize.X > 10
+    		if isSearchActive then
+    			for _, t in tabs do
+    				if type(t.Sections) == "table" then
+    					CollectTabSections(t.Sections)
+    				end
+    			end
+    		elseif selectedTab and type(selectedTab.Sections) == "table" then
+    			CollectTabSections(selectedTab.Sections)
+    		end
+
     		return {
     			GuiParent = gui.Parent,
     			Wrapper = wrapper,
@@ -16983,6 +17573,7 @@ return (function()
     			SideSize = if hasSide then sidebar.AbsoluteSize else nil,
     			SectionRects = sectionRects,
     			Elements = elements,
+    			DetachElements = detachElements,
     		}
     	end
 
@@ -17181,13 +17772,15 @@ return (function()
     local isUnloading = false
     local unloadEffect = "Random"
 
-    local UNLOAD_EFFECTS_LIST = { "Random", "Thanos", "Shatter", "Implode", "Glitch", "Instant" }
+    local UNLOAD_EFFECTS_LIST = { "Random", "Thanos", "Shatter", "Implode", "Glitch", "Collapse", "Explosion", "Instant" }
     local UNLOAD_EFFECT_MAP: { [string]: string } = {
     	random = "Random",
     	thanos = "Thanos",
     	shatter = "Shatter",
     	implode = "Implode",
     	glitch = "Glitch",
+    	collapse = "Collapse",
+    	explosion = "Explosion",
     	instant = "Instant",
     }
 

@@ -72,7 +72,7 @@
 | `Veylith:GetWatermarkEnabled()` | `-> boolean` | Возвращает, включён ли сейчас `Watermark`. |
 | `Veylith:SetKeybindsHud(enabled)` | `-> ()` | Показывает/скрывает плавающий `Active Keybinds HUD` (алиас: `Veylith:SetKeybindsVisible`). |
 | `Veylith:GetKeybindsHudEnabled()` | `-> boolean` | Возвращает, включён ли сейчас `Keybinds HUD`. |
-| `Veylith:SetUnloadEffect(mode)` | `-> ()` | Устанавливает эффект выгрузки (`"Random"`, `"Thanos"`, `"Shatter"`, `"Implode"`, `"Glitch"`, `"Instant"`). |
+| `Veylith:SetUnloadEffect(mode)` | `-> ()` | Устанавливает эффект выгрузки (`"Random"`, `"Thanos"`, `"Shatter"`, `"Implode"`, `"Glitch"`, `"Collapse"`, `"Explosion"`, `"Instant"`). |
 | `Veylith:GetUnloadEffect()` | `-> string` | Возвращает текущий выбранный режим выгрузки (по умолчанию `"Random"`). |
 | `Veylith:ListUnloadEffects()` | `-> { string }` | Возвращает список всех поддерживаемых режимов выгрузки. |
 | `Veylith:Unload(effectOverride?)` | `-> ()` | Проигрывает анимацию выгрузки и полностью уничтожает библиотеку (алиас: `Veylith:Destroy(effectOverride?)`). |
@@ -100,7 +100,7 @@
 | `IntroTitle` | `string?` | `Title` | Подпись под кристаллом во время стартового интро. |
 | `IntroDuration` | `number?` | `1.5` | Длительность стартового интро в секундах (`0.7..3.2`). |
 | `MobileButton` | `"Auto" \| boolean` | `"Auto"` | Плавающая мобильная кнопка-кристалл (`48×48`). `"Auto"` включает её автоматически при `TouchEnabled and not KeyboardEnabled`; `true` / `false` задаёт состояние принудительно. |
-| `UnloadEffect` | `string` | `"Random"` | Начальный эффект выгрузки (`"Random"`, `"Thanos"`, `"Shatter"`, `"Implode"`, `"Glitch"`, `"Instant"`). |
+| `UnloadEffect` | `string` | `"Random"` | Начальный эффект выгрузки (`"Random"`, `"Thanos"`, `"Shatter"`, `"Implode"`, `"Glitch"`, `"Collapse"`, `"Explosion"`, `"Instant"`). |
 | `AssetBaseUrl` | `string?` | `nil` | Базовый URL для `Assets:SetBaseUrl(...)` (если нужно задать сразу при создании окна). |
 | `LogoAsset` | `{ Name: string?, Url: string }?` | `nil` | Опциональный внешний PNG/WebP поверх рубинового ромба в сайдбаре. |
 | `BackgroundAsset` | `{ Name: string?, Url: string, Transparency: number? }?` | `nil` | Опциональная PNG/WebP-текстура (например, кристальные осколки) на фоне `MainWindow`. По умолчанию `Transparency = 0.88`. |
@@ -901,21 +901,23 @@ Veylith:DeleteConfig("old_profile")
 
 ### Режимы анимации выгрузки (`UnloadEffect`)
 
-Перед уничтожением интерфейса `Veylith:Unload(effectOverride?)` (и кнопка `Unload` в `Settings -> Session`) проигрывает один из 6 режимов:
+Перед уничтожением интерфейса `Veylith:Unload(effectOverride?)` (и кнопка `Unload` в `Settings -> Session`) проигрывает один из 8 режимов:
 
 | Режим | Описание |
 | :--- | :--- |
-| `Random` *(по умолчанию)* | Каждый раз случайно выбирает один из 4 эффектов ниже (`Thanos`, `Shatter`, `Implode`, `Glitch`). |
+| `Random` *(по умолчанию)* | Каждый раз случайно выбирает один из 6 кинематографичных эффектов ниже (`Thanos`, `Shatter`, `Implode`, `Glitch`, `Collapse`, `Explosion`). |
 | `Thanos` | Диагональная волна распада (правый верх -> левый низ) с растворением элементов на месте + **450–650** плотных пепельных частиц (`2×2..4×4`) и вращающихся кристальных осколков (`5×8`), анимируемых в одном лёгком `Heartbeat`-цикле без per-particle твинов. |
 | `Shatter` | Короткая микро-тряска (`0.09s`) + 3 диагональных вспышки-трещины + разлёт ~35 кристальных осколков под гравитацией с вращением. |
 | `Implode` | Сжатие окна в центр сингулярности вместе со сходящимися вихревыми частицами и финальной кольцевой вспышкой. |
 | `Glitch` | 3 быстрых горизонтальных глитч-сдвига со сканлайнами, вертикальное схлопывание в яркую `2px` линию акцента и сжатие в точку. |
+| `Collapse` | **Detached UI Physics:** 3 акцентных линии-разреза + микро-рывок окна (`0.14s`), затем реальные видимые контролы, кнопки сайдбара/шапки и 3 стеклянные полосы фона отцепляются в `FXOverlay` (с копией `UIScale`), каскадно падают вниз под 2D-гравитацией, отскакивают от нижнего края экрана (`restitution ~ 0.25`), оседают и плавно растворяются (`1.50s`). |
+| `Explosion` | **Detached UI Physics:** яркая вспышка, ударная волна и 42 искры в центре (`0.06s`), затем реальные элементы интерфейса и 4 стеклянных фрагмента фона получают мощный радиальный импульс (`550..1100 px/s`) + вращение, рикошетят от левой/правой стен экрана, по дуге падают вниз и плавно растворяются (`1.55s`). |
 | `Instant` | Мгновенное уничтожение без анимации (также автоматически используется при `MotionProfile == "Instant"`). |
 
 ### Гарантии безопасной очистки
 
 При вызове `Veylith:Unload()` (или `Veylith:Destroy()`, либо нажатии кнопки `Unload` в `AddSettingsTab`):
-1. Флаг `isUnloading` немедленно блокирует повторные клики и дублирующие вызовы выгрузки на время анимации (`~0.75s`).
-2. Синхронно уничтожаются все открытые модалки (`Modals:CloseAll(true)`), попапы и тултипы.
-3. Проигрывается выбранный эффект на временном `ScreenGui`-оверлее с жёстким страхующим таймером (`1.35s`), гарантирующим завершение даже при сильных фризах.
+1. Флаг `isUnloading` немедленно блокирует повторные клики и дублирующие вызовы выгрузки на время анимации.
+2. Синхронно закрываются все открытые модалки (`Modals:CloseAll(true)`), попапы, тултипы, `Watermark`, `Keybinds HUD`, активные тосты, плашки `Restore` и `MobileToggle`.
+3. Проигрывается выбранный эффект на временном `ScreenGui`-оверлее с жёстким страхующим таймером (`2.3s`), гарантирующим завершение даже при сильных фризах.
 4. Финальный `FinalizeCleanup()` уничтожает все окна (`WindowModule.DestroyAll()`), очищает `Core.RootMaid:Clean()` (общий `Heartbeat`, все `ScreenGui`), отменяет твины и `RenderStepped`-фейды (`Animations:CancelAll()`), очищает `Theme:Clear()`, `Config.Clear()` и `Assets:ClearMemoryCache()`.
