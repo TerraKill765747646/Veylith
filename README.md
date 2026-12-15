@@ -133,7 +133,7 @@ local Window = Veylith:Window({ Title = "Studio Test" })
 ```text
 Veylith/
 ├── assets/
-│   ├── icons_atlas.png        # 6x4 монохромный белый PNG-атлас (384x256, 21 иконка 64x64)
+│   ├── icons_atlas.png        # 10x6 монохромный белый PNG-атлас (640x384, 60 иконок 64x64)
 │   ├── glow_radial.png        # 64x64 мягкое радиальное свечение (вшивается в Assets.luau)
 │   ├── motifs_atlas.png       # 3x2 атлас тематических фоновых мотивов (768x512, ячейки 256x256)
 │   └── README.md              # Справка по внешним PNG/WebP ассетам
@@ -183,7 +183,7 @@ python build.py
 
 ### Что автоматически делает и проверяет `build.py`
 
-1. **Проверка и вшивание ассетов:** валидирует PNG-заголовок и размеры `assets/icons_atlas.png` (`384×256`), `assets/glow_radial.png` (`64×64`) и `assets/motifs_atlas.png` (`768×512`, сетка `3×2`, 5 тематических мотивов `@ 256×256`; при отсутствии запускает `tools/generate_atlas.py`), кодирует все 3 PNG в Base64 + SHA-256 хэш и обновляет блоки `-- [[VLTH_ATLAS_BEGIN]]`, `-- [[VLTH_GLOW_BEGIN]]` и `-- [[VLTH_MOTIFS_BEGIN]]` прямо внутри `src/Assets.luau`.
+1. **Проверка и вшивание ассетов:** валидирует PNG-заголовок и размеры `assets/icons_atlas.png` (`640×384`, 60 иконок `@ 64×64`), `assets/glow_radial.png` (`64×64`) и `assets/motifs_atlas.png` (`768×512`, сетка `3×2`, 5 тематических мотивов `@ 256×256`; при отсутствии запускает `tools/generate_atlas.py`), кодирует все 3 PNG в Base64 + SHA-256 хэш и обновляет блоки `-- [[VLTH_ATLAS_BEGIN]]`, `-- [[VLTH_GLOW_BEGIN]]` и `-- [[VLTH_MOTIFS_BEGIN]]` прямо внутри `src/Assets.luau`.
 2. **Синхронизация `version.txt`:** автоматически извлекает `Core.Version` из `src/Core.luau` и обновляет корневой `version.txt` для кэширующего `Loader.luau`.
 3. **Топологическая сортировка:** сканирует `Import("...")` во всех модулях `src/**/*.luau`, выстраивает порядок загрузки и гарантирует отсутствие циклических зависимостей.
 4. **Баланс синтаксиса Luau (`check_luau_balance`):** проверяет парность `()`, `[]`, `{}`, блоков `function`/`if`/`do`/`repeat`..`end`/`until` (с поддержкой выражений `if ... then ... else`) во всех `src/*`, `Example.luau`, `Loader.luau` и `dist/Veylith.luau`.
@@ -197,7 +197,7 @@ python build.py
 
 ### Как работает встроенный PNG-атлас
 
-- Все 21 системные иконки хранятся в едином белом монохромном спрайтшите `assets/icons_atlas.png` (`384×256`, сетка `6×4`, ячейка `64×64`), вшитом в `src/Assets.luau` в виде Base64.
+- Все 60 системных и боевых иконок хранятся в едином белом монохромном спрайтшите `assets/icons_atlas.png` (`640×384`, сетка `10×6`, ячейка `64×64`), вшитом в `src/Assets.luau` в виде Base64. Полный список также доступен в рантайме через `Veylith:ListIcons()`.
 - При первом вызове `Core.Icon(...)`:
   1. `Assets:GetIconAtlas()` ищет `getcustomasset` (или `getsynasset`) и `writefile` через окружение чанка (`getfenv()`, фоллбэк `getfenv(0)`).
   2. Создаёт папки `VeylithCache/assets` через `isfolder` + `makefolder` (если папки не создаются — падает на плоский файл `veylith_icons_<hash>.png` в корне воркспейса).
@@ -236,33 +236,17 @@ Veylith:PreloadAssets({
 })
 ```
 
-### Полный список иконок атласа и алиасов
+### Полный список 60 иконок атласа и алиасов
 
-Регистр имени не важен (`"Settings"`, `"settings"`, `"COG"` работают одинаково).
+Регистр имени не важен (`"Settings"`, `"settings"`, `"COG"` работают одинаково). Также можно получить список в коде через `Veylith:ListIcons()`.
 
-| Основное имя | Координаты в атласе (`64×64`) | Алиасы |
+| Категория | Основные имена (`64×64`) | Популярные алиасы |
 | :--- | :--- | :--- |
-| `crystal` | `(0, 0)` | `ruby`, `diamond`, `gem` |
-| `sliders` | `(64, 0)` | `controls`, `combat` |
-| `eye` | `(128, 0)` | `palette`, `visuals`, `theme` |
-| `settings` | `(192, 0)` | `cog`, `gear`, `config` |
-| `home` | `(256, 0)` | `main`, `dashboard` |
-| `refresh` | `(320, 0)` | `reload`, `sync` |
-| `search` | `(0, 64)` | — |
-| `check` | `(64, 64)` | `success` |
-| `cross` | `(128, 64)` | `close` |
-| `minus` | `(192, 64)` | `minimize` |
-| `copy` | `(256, 64)` | `clipboard` |
-| `chevron_right` | `(0, 128)` | — |
-| `chevron_down` | `(64, 128)` | — |
-| `shield` | `(128, 128)` | `warnings`, `security` |
-| `bolt` | `(192, 128)` | `misc`, `movement` |
-| `user` | `(256, 128)` | `player`, `profile`, `players` |
-| `grid` | `(0, 192)` | `list` |
-| `info` | `(64, 192)` | — |
-| `alert` | `(128, 192)` | `warning`, `error`, `danger` |
-| `lock` | `(192, 192)` | — |
-| `server` | `(256, 192)` | `session` |
+| **Навигация и UI** | `home`, `sliders`, `eye`, `settings`, `grid`, `search`, `refresh`, `check`, `cross`, `minus`, `copy`, `chevron_right`, `chevron_down`, `info`, `alert`, `lock`, `server`, `user` | `main`, `dashboard`, `controls`, `visuals`, `esp`, `cog`, `gear`, `config`, `close`, `minimize`, `clipboard`, `reload`, `sync`, `player`, `profile`, `session`, `warning`, `error`, `danger`, `success` |
+| **Бой и экшен** | `crystal`, `sword`, `crosshair`, `skull`, `flame`, `shield`, `bolt`, `crown`, `sparkles`, `magnet`, `radar`, `compass`, `ghost`, `rocket`, `heart`, `star`, `wand` | `ruby`, `diamond`, `gem`, `combat`, `weapon`, `aim`, `aimbot`, `target`, `kill`, `fire`, `security`, `misc`, `movement`, `zap`, `vip`, `premium`, `palette`, `theme`, `magic`, `pull`, `bring`, `scan`, `stealth`, `noclip`, `speed`, `fly`, `boost`, `hp`, `favorite` |
+| **Мир и 3D** | `map`, `pin`, `globe`, `box`, `layers`, `camera`, `sun`, `moon` | `minimap`, `teleport`, `tp`, `waypoint`, `location`, `world`, `network`, `cube`, `esp3d`, `stack`, `cam`, `light`, `day`, `dark`, `night` |
+| **Автоматизация и фарм** | `bot`, `cpu`, `terminal`, `code`, `wrench`, `hammer`, `package`, `coins`, `gift`, `clock`, `bell` | `auto`, `autofarm`, `macro`, `perf`, `performance`, `system`, `console`, `logs`, `script`, `dev`, `tools`, `fix`, `build`, `craft`, `inventory`, `backpack`, `items`, `farm`, `money`, `shop`, `reward`, `loot`, `timer`, `time`, `notify` |
+| **Файлы и действия** | `play`, `pause`, `save`, `folder`, `trash`, `key` | `start`, `run`, `stop`, `files`, `configs`, `delete`, `remove`, `license`, `auth` |
 
 ---
 

@@ -52,6 +52,12 @@
 | `Veylith:GetPalette()` | `-> string` | Возвращает имя активной палитры (по умолчанию `"CrimsonCrystal"`). |
 | `Veylith:ListPalettes()` | `-> { string }` | Возвращает отсортированный список имён всех зарегистрированных палитр. |
 | `Veylith:RegisterPalette(name, overrides)` | `-> ()` | Регистрирует новую палитру на базе `CrimsonCrystal` с авто-выводом производных цветов. |
+| `Veylith:SetAccent(color?)` | `-> ()` | В реальном времени задаёт кастомный акцентный цвет (`Color3`, авто-пересчёт glow/hover/контраста текста) или сбрасывает при `nil`. |
+| `Veylith:ResetAccent()` | `-> ()` | Возвращает родной акцент активной палитры. |
+| `Veylith:SetMotif(motif?)` | `-> ()` | Переключает фоновый узор (`"Auto"`, `"Crystal"`, `"Frost"`, `"Amethyst"`, `"Prism"`, `"Filigree"`, `"None"`) независимо от палитры. |
+| `Veylith:ListMotifs()` | `-> { string }` | Возвращает список доступных режимов фонового узора. |
+| `Veylith:SetWindowTransparency(t?)` | `-> ()` | Задаёт прозрачность обсидианового стекла окна (`0.00..0.35`, либо `nil` для сброса). |
+| `Veylith:ListIcons()` | `-> { string }` | Возвращает отсортированный список всех 60 встроенных имён иконок атласа. |
 | `Veylith:SetMotion(name)` | `-> ()` | Переключает профиль анимации (`"Crystal"`, `"Snappy"`, `"Instant"`). |
 | `Veylith:GetMotion()` | `-> string` | Возвращает имя активного профиля анимации (по умолчанию `"Crystal"`). |
 | `Veylith:ListMotions()` | `-> { string }` | Возвращает отсортированный список профилей анимации. |
@@ -100,6 +106,7 @@
 | `IntroTitle` | `string?` | `Title` | Подпись под кристаллом во время стартового интро. |
 | `IntroDuration` | `number?` | `1.5` | Длительность стартового интро в секундах (`0.7..3.2`). |
 | `MobileButton` | `"Auto" \| boolean` | `"Auto"` | Плавающая мобильная кнопка-кристалл (`48×48`). `"Auto"` включает её автоматически при `TouchEnabled and not KeyboardEnabled`; `true` / `false` задаёт состояние принудительно. |
+| `UnlockCursor` | `boolean` | `true` | Разблокирует видимость и доступ курсора (`Modal = true` + восстановление `MouseIconEnabled`) в играх с First-Person / Shift-Lock, пока окно открыто. |
 | `UnloadEffect` | `string` | `"Random"` | Начальный эффект выгрузки (`"Random"`, `"Thanos"`, `"Shatter"`, `"Implode"`, `"Glitch"`, `"Collapse"`, `"Explosion"`, `"Instant"`). |
 | `AssetBaseUrl` | `string?` | `nil` | Базовый URL для `Assets:SetBaseUrl(...)` (если нужно задать сразу при создании окна). |
 | `LogoAsset` | `{ Name: string?, Url: string }?` | `nil` | Опциональный внешний PNG/WebP поверх рубинового ромба в сайдбаре. |
@@ -129,6 +136,10 @@
 | `Window:GetRevealLight()` | Возвращает текущее состояние `Crystal Reveal Light` (`boolean`). |
 | `Window:SetMobileButton(enabled)` | Показывает или скрывает плавающую мобильную кнопку-кристалл (`48×48`). Синхронизируется с переключателем `Mobile Toggle Button` в `Settings -> Interface` (флаг `vlth_mobile_button`). |
 | `Window:GetMobileButton()` | Возвращает текущее состояние видимости мобильной кнопки (`boolean`). |
+| `Window:SetUnlockCursor(enabled)` | Включает или выключает автоматическую разблокировку курсора при открытом окне (синхронизируется с `Unlock Cursor` в `Settings -> Interface`, флаг `vlth_unlock_cursor`). |
+| `Window:GetUnlockCursor()` | Возвращает текущее состояние разблокировки курсора (`boolean`). |
+| `Window:SetTransparency(t?)` | Меняет прозрачность стекла окна (`0.00..0.35`, синхронно со слайдером `Window Opacity`). |
+| `Window:GetTransparency()` | Возвращает текущую прозрачность стекла окна (`number`). |
 | `Window:Destroy()` / `Window:Unload()` | Закрывает и уничтожает конкретное окно, отключая все его коннекшены через `Maid`. |
 
 ### Параметры `Window:AddSettingsTab(config?)`
