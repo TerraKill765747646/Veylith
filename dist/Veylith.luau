@@ -12256,6 +12256,7 @@ return (function()
     	local currentIndex = 0
     	local isPlaying = false
     	local isLoading = false
+    	local isLocked = o.Locked == true
     	local loadGen = 0
     	local discoverGen = 0
     	local statusText = "Idle"
@@ -12274,7 +12275,7 @@ return (function()
     	local githubPath = tostring(o.Path or "assets/sts")
 
     	local sound = Instance.new("Sound")
-    	sound.Name = Core.RandomName(10)
+    	sound.Name = Core.RandomId(10)
     	sound.Volume = if muted then 0 else volume
     	sound.Looped = false
     	sound.Parent = SoundService
@@ -12290,7 +12291,7 @@ return (function()
     		end)
     	end)
 
-    	local row, _rowStroke, rowState = Base.CreateRow(sectionCtx, nil, {
+    	local row, _rowStroke, _rowState = Base.CreateRow(sectionCtx, nil, {
     		Interactive = false,
     		AutoY = true,
     		BackgroundKey = "Muted",
@@ -12524,7 +12525,7 @@ return (function()
     					ColorSequenceKeypoint.new(1, p.AccentBright),
     				})
     			end)
-    			Core.AddButtonShimmer(grad, btn, 25)
+    			Core.AddLivingGradient(grad, "wander", 1, 25, 0.35)
     		end
 
     		local st = Core.Stroke(btn, function(p)
@@ -12548,7 +12549,7 @@ return (function()
     		end, { ZIndex = btn.ZIndex + 2 })
 
     		maid:Give(btn.MouseEnter:Connect(function()
-    			if rowState.Locked then
+    			if isLocked then
     				return
     			end
     			hovered = true
@@ -12844,7 +12845,7 @@ return (function()
     				Theme:Refresh(btn, true)
     			end))
     			maid:Give(btn.MouseButton1Click:Connect(function()
-    				if rowState.Locked then
+    				if isLocked then
     					return
     				end
     				SelectTrackInternal(idx, true)
@@ -12869,19 +12870,16 @@ return (function()
     		Core.RefreshIcon(muteIcon, true)
     	end
 
-    	local function SetVolume(val: number, silent: boolean?)
+    	local function SetVolume(val: number)
     		volume = math.clamp(tonumber(val) or 0.5, 0, 1)
     		if volume > 0 and muted then
     			muted = false
     		end
     		ApplyVolumeVisuals()
-    		if not silent and o.VolumeFlag then
-    			Config.SetSilent(tostring(o.VolumeFlag), math.round(volume * 100))
-    		end
     	end
 
     	local function PlayCurrent()
-    		if destroyed or rowState.Locked or Core.IsUnloading then
+    		if destroyed or isLocked or Core.IsUnloading then
     			return
     		end
     		if #tracks == 0 then
@@ -13074,7 +13072,7 @@ return (function()
     	end
 
     	maid:Give(scrubHit.InputBegan:Connect(function(input: InputObject)
-    		if rowState.Locked then
+    		if isLocked then
     			return
     		end
     		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -13084,7 +13082,7 @@ return (function()
     	end))
 
     	maid:Give(volHit.InputBegan:Connect(function(input: InputObject)
-    		if rowState.Locked then
+    		if isLocked then
     			return
     		end
     		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -13113,7 +13111,7 @@ return (function()
 
     	-- Transport Buttons
     	maid:Give(playBtn.MouseButton1Click:Connect(function()
-    		if rowState.Locked then
+    		if isLocked then
     			return
     		end
     		if isPlaying then
@@ -13124,7 +13122,7 @@ return (function()
     	end))
 
     	maid:Give(prevBtn.MouseButton1Click:Connect(function()
-    		if rowState.Locked or #tracks == 0 then
+    		if isLocked or #tracks == 0 then
     			return
     		end
     		if sound.TimePosition > 3.5 and isPlaying then
@@ -13135,14 +13133,14 @@ return (function()
     	end))
 
     	maid:Give(nextBtn.MouseButton1Click:Connect(function()
-    		if rowState.Locked or #tracks == 0 then
+    		if isLocked or #tracks == 0 then
     			return
     		end
     		SelectTrackInternal(PickNextIndex(1), isPlaying or true)
     	end))
 
     	maid:Give(shuffleBtn.MouseButton1Click:Connect(function()
-    		if rowState.Locked then
+    		if isLocked then
     			return
     		end
     		shuffle = not shuffle
@@ -13150,7 +13148,7 @@ return (function()
     	end))
 
     	maid:Give(loopBtn.MouseButton1Click:Connect(function()
-    		if rowState.Locked then
+    		if isLocked then
     			return
     		end
     		if loopMode == "Playlist" then
@@ -13164,7 +13162,7 @@ return (function()
     	end))
 
     	maid:Give(queueBtn.MouseButton1Click:Connect(function()
-    		if rowState.Locked then
+    		if isLocked then
     			return
     		end
     		showPlaylist = not showPlaylist
@@ -13172,7 +13170,7 @@ return (function()
     	end))
 
     	maid:Give(muteBtn.MouseButton1Click:Connect(function()
-    		if rowState.Locked then
+    		if isLocked then
     			return
     		end
     		muted = not muted
@@ -13314,7 +13312,7 @@ return (function()
 
     	if refreshBtn then
     		maid:Give(refreshBtn.MouseButton1Click:Connect(function()
-    			if rowState.Locked then
+    			if isLocked then
     				return
     			end
     			DiscoverFromGitHub(true)
@@ -13322,17 +13320,18 @@ return (function()
     	end
 
     	if o.VolumeFlag then
-    		Config.RegisterFlag(tostring(o.VolumeFlag), {
-    			Get = function()
-    				return math.round(volume * 100)
-    			end,
-    			Set = function(v: any)
-    				local num = tonumber(v)
-    				if num then
-    					SetVolume(if num > 1 then num / 100 else num, true)
-    				end
-    			end,
-    		}, maid)
+    		local volFlag = tostring(o.VolumeFlag)
+    		Config.Register(volFlag, function()
+    			return math.round(volume * 100)
+    		end, function(v: any)
+    			local num = tonumber(v)
+    			if num then
+    				SetVolume(if num > 1 then num / 100 else num)
+    			end
+    		end)
+    		maid:Give(function()
+    			Config.Unregister(volFlag)
+    		end)
     	end
 
     	ApplyVolumeVisuals()
@@ -13428,6 +13427,10 @@ return (function()
     		end,
     		IsPlaying = function(_): boolean
     			return isPlaying
+    		end,
+    	}, {
+    		OnLockChanged = function(locked: boolean)
+    			isLocked = locked == true
     		end,
     	})
     	return api
