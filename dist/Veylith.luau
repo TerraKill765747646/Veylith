@@ -7255,16 +7255,17 @@ return (function()
 
     	local hasFolders = EnsureFolders()
     	local ext = ExtractAudioExtension(resolvedUrl)
-    	local safeLabel = SanitizeName(if type(name) == "string" and name ~= "" then name else "track")
-    	local filename = string.format("%s_%s.%s", safeLabel, HashString(resolvedUrl), ext)
+    	local shortHash = HashString(resolvedUrl)
+    	local filename = string.format("vlth_%s.%s", shortHash, ext)
     	local candidates = if hasFolders
     		then {
     			AUDIO_DIR .. "/" .. filename,
-    			"veylith_audio_" .. filename,
+    			"vlth_audio_" .. filename,
     		}
-    		else { "veylith_audio_" .. filename }
+    		else { "vlth_audio_" .. filename }
 
     	local downloadedBytes: string? = nil
+    	local diagParts: { string } = {}
 
     	for _, filePath in candidates do
     		local exists = false
@@ -7289,8 +7290,18 @@ return (function()
     				downloadedBytes = bytes
     			end
     			if downloadedBytes then
-    				local wrote = pcall(writefile, filePath, downloadedBytes)
-    				ready = wrote == true
+    				local wrote, writeErr = pcall(writefile, filePath, downloadedBytes)
+    				if wrote then
+    					ready = true
+    					if type(isfile) == "function" then
+    						local okChk, exChk = pcall(isfile, filePath)
+    						if not (okChk and exChk == true) then
+    							task.wait(0.05)
+    						end
+    					end
+    				else
+    					table.insert(diagParts, filePath .. " writefile=" .. tostring(writeErr))
+    				end
     			end
     		end
 
@@ -7299,11 +7310,20 @@ return (function()
     			if assetOk and type(assetUri) == "string" and assetUri ~= "" then
     				MemoryCache[cacheKey] = assetUri
     				return assetUri
+    			else
+    				table.insert(diagParts, filePath .. " getcustomasset=" .. tostring(assetUri))
     			end
     		end
     	end
 
-    	warn("[Veylith Audio] Failed to write/mount cached audio via getcustomasset: " .. tostring(name))
+    	local byteLen = if downloadedBytes then #downloadedBytes else -1
+    	warn(string.format(
+    		"[Veylith Audio] Failed to write/mount '%s' (bytes=%d, ext=%s): %s",
+    		tostring(name),
+    		byteLen,
+    		ext,
+    		table.concat(diagParts, " | ")
+    	))
     	return nil
     end
 
