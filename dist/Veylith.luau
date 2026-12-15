@@ -6780,7 +6780,7 @@ return (function()
     				return true, body
     			end
     		end
-    		return false, nil
+    		-- Fall through to game:HttpGet fallback if request() failed or returned non-2xx
     	end
 
     	local httpGet = (game :: any).HttpGet
@@ -6811,7 +6811,7 @@ return (function()
     				return true, body
     			end
     		end
-    		return false, nil
+    		-- Fall through to game:HttpGet fallback if request() failed
     	end
 
     	local httpGet = (game :: any).HttpGet
@@ -7249,6 +7249,7 @@ return (function()
     	end
 
     	if not (customAsset and type(writefile) == "function") then
+    		warn("[Veylith Audio] Executor lacks getcustomasset/writefile for external audio: " .. tostring(name))
     		return nil
     	end
 
@@ -7256,34 +7257,53 @@ return (function()
     	local ext = ExtractAudioExtension(resolvedUrl)
     	local safeLabel = SanitizeName(if type(name) == "string" and name ~= "" then name else "track")
     	local filename = string.format("%s_%s.%s", safeLabel, HashString(resolvedUrl), ext)
-    	local filePath = if hasFolders then (AUDIO_DIR .. "/" .. filename) else ("veylith_audio_" .. filename)
+    	local candidates = if hasFolders
+    		then {
+    			AUDIO_DIR .. "/" .. filename,
+    			"veylith_audio_" .. filename,
+    		}
+    		else { "veylith_audio_" .. filename }
 
-    	local exists = false
-    	if not forceRefresh and type(isfile) == "function" then
-    		local okEx, res = pcall(isfile, filePath)
-    		exists = okEx and res == true
+    	local downloadedBytes: string? = nil
+
+    	for _, filePath in candidates do
+    		local exists = false
+    		if not forceRefresh and type(isfile) == "function" then
+    			local okEx, res = pcall(isfile, filePath)
+    			exists = okEx and res == true
+    		end
+
+    		local ready = exists
+    		if not ready then
+    			if not downloadedBytes then
+    				local downloaded, bytes = DownloadBinary(resolvedUrl, "audio/mpeg,audio/ogg,audio/wav,audio/*,*/*;q=0.8")
+    				if not downloaded or not bytes or #bytes < 128 then
+    					warn("[Veylith Audio] Failed to download audio (" .. tostring(name) .. "): " .. resolvedUrl)
+    					return nil
+    				end
+    				-- Guard against saving HTML 404/error pages as audio cache
+    				if bytes:match("^%s*<") or bytes:sub(1, 20):find("404: Not Found", 1, true) then
+    					warn("[Veylith Audio] Remote URL returned HTML/404 (" .. tostring(name) .. "): " .. resolvedUrl)
+    					return nil
+    				end
+    				downloadedBytes = bytes
+    			end
+    			if downloadedBytes then
+    				local wrote = pcall(writefile, filePath, downloadedBytes)
+    				ready = wrote == true
+    			end
+    		end
+
+    		if ready then
+    			local assetOk, assetUri = pcall(customAsset, filePath)
+    			if assetOk and type(assetUri) == "string" and assetUri ~= "" then
+    				MemoryCache[cacheKey] = assetUri
+    				return assetUri
+    			end
+    		end
     	end
 
-    	if not exists then
-    		local downloaded, bytes = DownloadBinary(resolvedUrl, "audio/mpeg,audio/ogg,audio/wav,audio/*,*/*;q=0.8")
-    		if not downloaded or not bytes or #bytes < 128 then
-    			return nil
-    		end
-    		-- Guard against saving HTML 404/error pages as audio cache
-    		if bytes:match("^%s*<") then
-    			return nil
-    		end
-    		local wrote = pcall(writefile, filePath, bytes)
-    		if not wrote then
-    			return nil
-    		end
-    	end
-
-    	local assetOk, assetUri = pcall(customAsset, filePath)
-    	if assetOk and type(assetUri) == "string" and assetUri ~= "" then
-    		MemoryCache[cacheKey] = assetUri
-    		return assetUri
-    	end
+    	warn("[Veylith Audio] Failed to write/mount cached audio via getcustomasset: " .. tostring(name))
     	return nil
     end
 
@@ -7379,48 +7399,8 @@ return (function()
     	local tracks: { { Title: string, Artist: string, Source: string, FileName: string? } } = {}
     	local defaultArtist = tostring(opts.Artist or "Veylith OST")
 
-    	-- 1. Try GitHub Contents API (auto-discovers every .mp3/.ogg/.wav/.flac dropped into assets/sts/)
-    	if owner and repo then
-    		local apiUrl = string.format(
-    			"https://api.github.com/repos/%s/%s/contents/%s?ref=%s",
-    			owner,
-    			repo,
-    			UrlEncodePath(rawPath),
-    			branch
-    		)
-    		local okApi, body = DownloadText(apiUrl)
-    		if okApi and body then
-    			local okJson, decoded = pcall(HttpService.JSONDecode, HttpService, body)
-    			if okJson and type(decoded) == "table" then
-    				local items: { any } = {}
-    				for _, entry in decoded do
-    					if type(entry) == "table" and entry.type == "file" and type(entry.name) == "string" then
-    						if IsSupportedAudioFile(entry.name) then
-    							table.insert(items, entry)
-    						end
-    					end
-    				end
-    				table.sort(items, function(a, b)
-    					return string.lower(tostring(a.name)) < string.lower(tostring(b.name))
-    				end)
-    				for _, entry in items do
-    					local fname = tostring(entry.name)
-    					local dlUrl = if type(entry.download_url) == "string" and entry.download_url ~= ""
-    						then entry.download_url
-    						else ((rawBase or "") .. UrlEncodePath(rawPath .. "/" .. fname))
-    					table.insert(tracks, {
-    						Title = FormatTrackTitle(fname),
-    						Artist = defaultArtist,
-    						Source = dlUrl,
-    						FileName = fname,
-    					})
-    				end
-    			end
-    		end
-    	end
-
-    	-- 2. Fallback: fetch manifest.json inside the folder (immune to GitHub API rate limits)
-    	if #tracks == 0 and rawBase then
+    	-- 1. Try manifest.json first (raw.githubusercontent.com: fast, no GitHub API rate limit, preserves custom Titles)
+    	if rawBase then
     		local manifestUrl = rawBase .. UrlEncodePath(rawPath .. "/manifest.json") .. "?t=" .. tostring(os.time())
     		local okMan, body = DownloadText(manifestUrl)
     		if okMan and body then
@@ -7461,6 +7441,48 @@ return (function()
     							end
     						end
     					end
+    				end
+    			end
+    		end
+    	end
+
+    	-- 2. Fallback: GitHub Contents API (auto-discovers every .mp3/.ogg/.wav/.flac dropped into assets/sts/)
+    	if #tracks == 0 and owner and repo then
+    		local apiUrl = string.format(
+    			"https://api.github.com/repos/%s/%s/contents/%s?ref=%s",
+    			owner,
+    			repo,
+    			UrlEncodePath(rawPath),
+    			branch
+    		)
+    		local okApi, body = DownloadText(apiUrl)
+    		if okApi and body then
+    			local okJson, decoded = pcall(HttpService.JSONDecode, HttpService, body)
+    			if okJson and type(decoded) == "table" then
+    				local items: { any } = {}
+    				for _, entry in decoded do
+    					if type(entry) == "table" and entry.type == "file" and type(entry.name) == "string" then
+    						if IsSupportedAudioFile(entry.name) then
+    							table.insert(items, entry)
+    						end
+    					end
+    				end
+    				table.sort(items, function(a, b)
+    					return string.lower(tostring(a.name)) < string.lower(tostring(b.name))
+    				end)
+    				for _, entry in items do
+    					local fname = tostring(entry.name)
+    					local encodedUrl = (rawBase or "") .. UrlEncodePath(rawPath .. "/" .. fname)
+    					local dlUrl = if rawBase
+    						then encodedUrl
+    						elseif type(entry.download_url) == "string" and entry.download_url ~= "" then entry.download_url
+    						else encodedUrl
+    					table.insert(tracks, {
+    						Title = FormatTrackTitle(fname),
+    						Artist = defaultArtist,
+    						Source = dlUrl,
+    						FileName = fname,
+    					})
     				end
     			end
     		end
