@@ -150,6 +150,7 @@
 | `Icon` | `string` | `"settings"` | Имя иконки из атласа. |
 | `UnloadText` | `string` | `"Unload Veylith"` | Текст на красной кнопке выгрузки. |
 | `UnloadEffect` | `string?` | текущий (`"Random"`) | Начальное значение выпадающего списка `Unload Effect` в секции `Session`. |
+| `Music` | `boolean \| table?` | `true` | Добавляет секцию `Music Player` в правую колонку `Settings`. По умолчанию автоматически ищет и крутит по очереди треки из `assets/sts/` на GitHub. Передайте `false`, чтобы скрыть, или таблицу опций `Section:AudioPlayer(...)`. |
 | `OnUnload` | `() -> ()?` | `nil` | Колбэк, вызываемый после подтверждения в модалке прямо перед `Veylith:Unload()`. |
 
 ```luau
@@ -622,6 +623,45 @@ console:Debug("tick=" .. tostring(os.clock()))
 
 ---
 
+### `AudioPlayer` (алиас `MusicPlayer`)
+
+Источник: `src/Components/Display.luau`. Встроенный кристальный музыкальный плеер с живым 7-полосным эквалайзером (`PlaybackLoudness`), интерактивным скраббером, регулятором громкости + `Mute`, кнопками `Shuffle` / `Prev` / `Play` / `Next` / `Loop` (`Playlist` -> `Track` -> `Off`), раскрывающимся плейлистом и автоподгрузкой аудиофайлов из `assets/sts/` на GitHub (или локальных файлов / `rbxassetid://`).
+
+| Параметр | Тип | По умолчанию | Описание |
+| :--- | :--- | :--- | :--- |
+| `Name` (алиас `Title`) | `string` | `"Music Player"` | Название плеера по умолчанию (пока треки не загружены). |
+| `Artist` | `string` | `"Veylith OST"` | Подпись автора по умолчанию для треков без поля `Artist`. |
+| `Tracks` | `{ string \| number \| table }?` | `nil` | Ручной список треков: ID (`123456` / `"rbxassetid://..."`), путь к локальному файлу (`"music/song.mp3"`), URL/относительный путь или таблица `{ Title, Artist?, Source }`. |
+| `GitHub` | `string \| table?` | `nil` | Репозиторий GitHub (`"Owner/Repo"`, `"Owner/Repo@branch"` или `{ Owner, Repo, Branch?, Path? }`). |
+| `BaseUrl` | `string?` | `AssetBaseUrl` / официальный репо | Базовый Raw-URL репозитория. |
+| `Path` | `string` | `"assets/sts"` | Папка с аудиофайлами (`.mp3`, `.ogg`, `.wav`, `.flac`) и опциональным `manifest.json`. |
+| `AutoDiscover` | `boolean` | `true` *(если нет `Tracks`)* | Автоматически сканировать папку `Path` на GitHub и подгружать треки. |
+| `AutoPlay` | `boolean` | `false` | Запустить первый трек сразу после загрузки списка. |
+| `LoopMode` | `"Playlist" \| "Track" \| "Off"` | `"Playlist"` | Режим повтора (`"Playlist"` крутит все треки по очереди по кругу). |
+| `Shuffle` | `boolean` | `false` | Случайный порядок переключения треков. |
+| `Volume` | `number` | `0.5` | Начальная громкость (`0..1`). |
+| `VolumeFlag` | `string?` | `nil` | Флаг конфига для сохранения громкости (`0..100`). |
+| `ShowPlaylist` | `boolean` | `false` | Раскрыть список треков сразу при создании. |
+| `OnTrackChange` | `((track, index) -> ())?` | `nil` | Колбэк при смене активного трека. |
+
+**Возвращаемые методы:** общие методы +
+- `:Play()`, `:Pause()`, `:Toggle()`, `:Stop()`, `:Next()`, `:Prev()`, `:SelectTrack(index, playNow?)`
+- `:SetTracks(list, playNow?)`, `:AddTrack(track)`, `:RefreshGitHub()`
+- `:SetVolume(0..1)`, `:GetVolume() -> number`, `:SetMuted(bool)`
+- `:SetLoopMode("Playlist" | "Track" | "Off")`, `:GetLoopMode() -> string`, `:SetShuffle(bool)`
+- `:GetCurrentTrack()`, `:GetTracks()`, `:IsPlaying() -> boolean`
+
+```luau
+local player = Section:AudioPlayer({
+    Name = "Hub OST",
+    Path = "assets/sts",
+    LoopMode = "Playlist",
+    Volume = 0.45,
+})
+```
+
+---
+
 ### `PlayerProfile` (3D/2D Viewport)
 
 Источник: `src/Components/Display.luau`. Виджет профиля игрока с живым 3D-превью, клонированным напрямую из `player.Character` в `Workspace` (без ручного пересчёта `Motor6D`/`Accessory`, поэтому все аксессуары и одежда сидят идеально).
@@ -904,7 +944,10 @@ Veylith:DeleteConfig("old_profile")
 - `Veylith:AssetsSupported() -> boolean` — проверяет наличие `getcustomasset`/`getsynasset` и `writefile`.
 - `Veylith:SetAssetBaseUrl(url?)` — задаёт базовый URL для относительных путей (и опционального удалённого `icons_atlas.png`).
 - `Veylith:LoadAsset(name, url, forceRefresh?) -> string?` — скачивает PNG/WebP через `request`/`http_request`/`syn.request`/`http.request`/`fluxus.request` (с фоллбэком на `game.HttpGet`), кэширует в `VeylithCache/assets/<name>_<fnv1a_hash>.<ext>` и возвращает URI `getcustomasset` (или `nil` без ошибок при сбое).
+- `Veylith:LoadAudio(name, source, forceRefresh?) -> string?` — резолвит `rbxassetid://`, локальный аудиофайл (`isfile` -> `getcustomasset`) или скачивает `.mp3`/`.ogg`/`.wav`/`.flac` по URL/относительному пути в `VeylithCache/audio/` и возвращает готовый `SoundId`.
+- `Veylith:DiscoverGitHubAudio(spec?) -> { { Title, Artist, Source, FileName } }` — автоматически находит аудиофайлы в папке `assets/sts/` указанного GitHub-репозитория через Contents API с фоллбэком на `manifest.json`.
 - `Veylith:PreloadAssets(assetMap, onEach?)` — фоновая параллельная предзагрузка словаря `{ [name] = url }`.
+- `Veylith:ListIcons() -> { string }` — возвращает отсортированный список всех **96** встроенных иконок атласа (`12×8`).
 
 ---
 

@@ -183,7 +183,7 @@ python build.py
 
 ### Что автоматически делает и проверяет `build.py`
 
-1. **Проверка и вшивание ассетов:** валидирует PNG-заголовок и размеры `assets/icons_atlas.png` (`640×384`, 60 иконок `@ 64×64`), `assets/glow_radial.png` (`64×64`) и `assets/motifs_atlas.png` (`768×512`, сетка `3×2`, 5 тематических мотивов `@ 256×256`; при отсутствии запускает `tools/generate_atlas.py`), кодирует все 3 PNG в Base64 + SHA-256 хэш и обновляет блоки `-- [[VLTH_ATLAS_BEGIN]]`, `-- [[VLTH_GLOW_BEGIN]]` и `-- [[VLTH_MOTIFS_BEGIN]]` прямо внутри `src/Assets.luau`.
+1. **Проверка и вшивание ассетов:** валидирует PNG-заголовок и размеры `assets/icons_atlas.png` (`768×512`, 96 иконок `@ 64×64`), `assets/glow_radial.png` (`64×64`) и `assets/motifs_atlas.png` (`768×512`, сетка `3×2`, 5 тематических мотивов `@ 256×256`; при отсутствии запускает `tools/generate_atlas.py`), кодирует все 3 PNG в Base64 + SHA-256 хэш и обновляет блоки `-- [[VLTH_ATLAS_BEGIN]]`, `-- [[VLTH_GLOW_BEGIN]]` и `-- [[VLTH_MOTIFS_BEGIN]]` прямо внутри `src/Assets.luau`.
 2. **Синхронизация `version.txt`:** автоматически извлекает `Core.Version` из `src/Core.luau` и обновляет корневой `version.txt` для кэширующего `Loader.luau`.
 3. **Топологическая сортировка:** сканирует `Import("...")` во всех модулях `src/**/*.luau`, выстраивает порядок загрузки и гарантирует отсутствие циклических зависимостей.
 4. **Баланс синтаксиса Luau (`check_luau_balance`):** проверяет парность `()`, `[]`, `{}`, блоков `function`/`if`/`do`/`repeat`..`end`/`until` (с поддержкой выражений `if ... then ... else`) во всех `src/*`, `Example.luau`, `Loader.luau` и `dist/Veylith.luau`.
@@ -197,7 +197,7 @@ python build.py
 
 ### Как работает встроенный PNG-атлас
 
-- Все 60 системных и боевых иконок хранятся в едином белом монохромном спрайтшите `assets/icons_atlas.png` (`640×384`, сетка `10×6`, ячейка `64×64`), вшитом в `src/Assets.luau` в виде Base64. Полный список также доступен в рантайме через `Veylith:ListIcons()`.
+- Все **96** системных, боевых, медиа- и игровых иконок хранятся в едином белом монохромном спрайтшите `assets/icons_atlas.png` (`768×512`, сетка `12×8`, ячейка `64×64`), вшитом в `src/Assets.luau` в виде Base64. Полный список также доступен в рантайме через `Veylith:ListIcons()`.
 - При первом вызове `Core.Icon(...)`:
   1. `Assets:GetIconAtlas()` ищет `getcustomasset` (или `getsynasset`) и `writefile` через окружение чанка (`getfenv()`, фоллбэк `getfenv(0)`).
   2. Создаёт папки `VeylithCache/assets` через `isfolder` + `makefolder` (если папки не создаются — падает на плоский файл `veylith_icons_<hash>.png` в корне воркспейса).
@@ -236,17 +236,24 @@ Veylith:PreloadAssets({
 })
 ```
 
-### Полный список 60 иконок атласа и алиасов
+### Встроенный музыкальный плеер (`AudioPlayer`) и официальный OST хаба (`assets/sts/`)
+
+- В правой колонке вкладки **`Settings`** автоматически размещается секция **`Music Player`** с живым 7-полосным эквалайзером (`PlaybackLoudness`), скраббером времени, громкостью (`Mute` + ползунок), кнопками `Shuffle` / `Prev` / `Play` / `Next` / `Loop` (`Playlist` -> `Track` -> `Off`) и раскрывающимся плейлистом.
+- **Автоподгрузка с GitHub (`assets/sts/`):** достаточно залить `.mp3` / `.ogg` / `.wav` / `.flac` файлы в папку `assets/sts/` вашего репозитория — плеер сам найдёт их через GitHub Contents API (с резервным чтением `assets/sts/manifest.json`), закэширует в `VeylithCache/audio/` через `writefile` + `getcustomasset` и будет крутить треки по очереди.
+- Вы также можете добавить плеер в любую свою секцию через `Section:AudioPlayer(...)` (алиас `Section:MusicPlayer(...)`) или загрузить аудио вручную через `Veylith:LoadAudio(name, source)` (поддерживает `rbxassetid://`, локальный файл в воркспейсе экзекутора и URL/относительный путь с GitHub). При `Veylith:Unload()` звук мгновенно останавливается и уничтожается через `Maid`.
+
+### Полный список 96 иконок атласа и алиасов
 
 Регистр имени не важен (`"Settings"`, `"settings"`, `"COG"` работают одинаково). Также можно получить список в коде через `Veylith:ListIcons()`.
 
 | Категория | Основные имена (`64×64`) | Популярные алиасы |
 | :--- | :--- | :--- |
-| **Навигация и UI** | `home`, `sliders`, `eye`, `settings`, `grid`, `search`, `refresh`, `check`, `cross`, `minus`, `copy`, `chevron_right`, `chevron_down`, `info`, `alert`, `lock`, `server`, `user` | `main`, `dashboard`, `controls`, `visuals`, `esp`, `cog`, `gear`, `config`, `close`, `minimize`, `clipboard`, `reload`, `sync`, `player`, `profile`, `session`, `warning`, `error`, `danger`, `success` |
-| **Бой и экшен** | `crystal`, `sword`, `crosshair`, `skull`, `flame`, `shield`, `bolt`, `crown`, `sparkles`, `magnet`, `radar`, `compass`, `ghost`, `rocket`, `heart`, `star`, `wand` | `ruby`, `diamond`, `gem`, `combat`, `weapon`, `aim`, `aimbot`, `target`, `kill`, `fire`, `security`, `misc`, `movement`, `zap`, `vip`, `premium`, `palette`, `theme`, `magic`, `pull`, `bring`, `scan`, `stealth`, `noclip`, `speed`, `fly`, `boost`, `hp`, `favorite` |
+| **Навигация и UI** | `home`, `sliders`, `eye`, `settings`, `grid`, `search`, `refresh`, `check`, `cross`, `minus`, `plus`, `edit`, `filter`, `copy`, `chevron_right`, `chevron_down`, `info`, `alert`, `lock`, `server`, `user`, `panel_left`, `maximize` | `main`, `dashboard`, `controls`, `visuals`, `esp`, `cog`, `gear`, `config`, `close`, `minimize`, `add`, `new`, `pencil`, `rename`, `sort`, `clipboard`, `reload`, `sync`, `player`, `profile`, `session`, `warning`, `error`, `danger`, `success`, `sidebar`, `dock`, `fullscreen`, `expand` |
+| **Аудио и медиа** | `music`, `headphones`, `volume`, `volume_x`, `play`, `pause`, `skip_back`, `skip_forward`, `repeat`, `shuffle`, `mic` | `audio`, `song`, `track`, `ost`, `playlist`, `headset`, `sound`, `speaker`, `unmute`, `mute`, `muted`, `start`, `run`, `stop`, `prev`, `previous`, `next`, `skip`, `loop`, `cycle`, `random`, `voice`, `microphone` |
+| **Бой и геймплей** | `crystal`, `sword`, `crosshair`, `skull`, `flame`, `shield`, `bolt`, `crown`, `sparkles`, `magnet`, `radar`, `compass`, `ghost`, `rocket`, `heart`, `star`, `wand`, `activity`, `footprints`, `feather`, `anchor`, `hand`, `bomb`, `trophy`, `flag`, `gamepad` | `ruby`, `diamond`, `gem`, `combat`, `weapon`, `aim`, `aimbot`, `target`, `kill`, `fire`, `security`, `misc`, `movement`, `zap`, `vip`, `premium`, `palette`, `theme`, `magic`, `pull`, `bring`, `scan`, `stealth`, `noclip`, `speed`, `fly`, `boost`, `hp`, `favorite`, `pulse`, `stats`, `walk`, `steps`, `gravity`, `glide`, `freeze`, `grab`, `explode`, `tnt`, `win`, `rank`, `checkpoint`, `controller` |
+| **Социальные и модерация** | `users`, `message`, `link`, `share`, `ban`, `tag` | `players`, `team`, `party`, `friends`, `chat`, `comment`, `url`, `webhook`, `invite`, `export`, `block`, `blacklist`, `kick`, `label`, `badge` |
 | **Мир и 3D** | `map`, `pin`, `globe`, `box`, `layers`, `camera`, `sun`, `moon` | `minimap`, `teleport`, `tp`, `waypoint`, `location`, `world`, `network`, `cube`, `esp3d`, `stack`, `cam`, `light`, `day`, `dark`, `night` |
-| **Автоматизация и фарм** | `bot`, `cpu`, `terminal`, `code`, `wrench`, `hammer`, `package`, `coins`, `gift`, `clock`, `bell` | `auto`, `autofarm`, `macro`, `perf`, `performance`, `system`, `console`, `logs`, `script`, `dev`, `tools`, `fix`, `build`, `craft`, `inventory`, `backpack`, `items`, `farm`, `money`, `shop`, `reward`, `loot`, `timer`, `time`, `notify` |
-| **Файлы и действия** | `play`, `pause`, `save`, `folder`, `trash`, `key` | `start`, `run`, `stop`, `files`, `configs`, `delete`, `remove`, `license`, `auth` |
+| **Автоматизация, фарм и Dev** | `bot`, `cpu`, `terminal`, `code`, `wrench`, `hammer`, `package`, `coins`, `gift`, `clock`, `bell`, `database`, `bug`, `wifi`, `keyboard`, `mouse`, `download`, `upload`, `save`, `folder`, `trash`, `key` | `auto`, `autofarm`, `macro`, `perf`, `performance`, `system`, `console`, `logs`, `script`, `dev`, `tools`, `fix`, `build`, `craft`, `inventory`, `backpack`, `items`, `farm`, `money`, `shop`, `reward`, `loot`, `timer`, `time`, `notify`, `db`, `storage`, `debug`, `ping`, `internet`, `keys`, `keybinds`, `cursor`, `pointer`, `import`, `files`, `configs`, `delete`, `remove`, `license`, `auth` |
 
 ---
 
